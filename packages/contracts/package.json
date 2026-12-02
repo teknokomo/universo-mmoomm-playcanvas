@@ -83,7 +83,7 @@
   ],
   "sideEffects": false,
   "scripts": {
-    "build": "node ../../scripts/build-package.mjs && node scripts/generate-openapi.mjs",
+    "build": "node ../../scripts/build-package.mjs && node scripts/bundle-runtime-metadata.mjs && node scripts/generate-openapi.mjs",
     "generate:openapi": "node scripts/generate-openapi.mjs",
     "test": "vitest run",
     "lint": "eslint src",
@@ -99,6 +99,7 @@
   "devDependencies": {
     "@colyseus/schema": "4.0.31",
     "@types/json-stable-stringify": "1.2.0",
+    "esbuild": "0.28.2",
     "typescript": "^5.8.3",
     "vitest": "^4.1.6"
   },
