@@ -1,7 +1,12 @@
 import { z } from 'zod'
-import { mmoommAuthoringBundleSchema, mmoommPlatformCompatibilitySchema, mmoommRelativePathSchema, mmoommSha256Schema } from './bundle'
+import {
+  mmoommAuthoringBundleSchema,
+  mmoommPlatformCompatibilitySchema,
+  mmoommRelativePathSchema,
+  mmoommSha256Schema,
+  validateMmoommAuthoringBundle
+} from './bundle'
 import type { MmoommAuthoringBundle } from './bundle'
-import { validateMmoommAuthoringBundle } from './codec'
 
 export type MmoommGeneratorJsonValue =
   | string

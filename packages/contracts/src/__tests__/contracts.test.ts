@@ -1,7 +1,8 @@
 import { Decoder, Encoder, MapSchema, Schema, defineTypes } from '@colyseus/schema'
 import { describe, expect, it } from 'vitest'
 import { mmoommAuthoringBundleSchema } from '../authoring/bundle'
-import { canonicalizeMmoommAuthoringBundle, diffMmoommAuthoringBundles, validateMmoommAuthoringBundle } from '../authoring/codec'
+import { canonicalizeMmoommAuthoringBundle, diffMmoommAuthoringBundles } from '../authoring/codec'
+import { validateMmoommAuthoringBundle } from '../authoring/bundle'
 import {
   economyMineRequestSchema,
   economyMineResponseSchema,

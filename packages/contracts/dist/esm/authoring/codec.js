@@ -1,5 +1,4 @@
 import stableStringify from 'json-stable-stringify';
-import { mmoommAuthoringBundleSchema } from './bundle.js';
 /** Sole JSON serializer for authoring values: recursive code-unit key order, unchanged array order. */
 export const canonicalizeMmoommJson = (value) => {
     const serialized = stableStringify(value);
@@ -11,7 +10,6 @@ export const canonicalizeMmoommJson = (value) => {
 export const canonicalizeMmoommAuthoringBundle = (value) => canonicalizeMmoommJson(value);
 /** Plan convenience wrapper; all serialization remains in the canonical authoring codec. */
 export const canonicalizeMmoommGeneratorPlan = (plan) => canonicalizeMmoommAuthoringBundle(plan);
-export const validateMmoommAuthoringBundle = (value) => mmoommAuthoringBundleSchema.parse(value);
 const hasOwnProperty = (value, key) => Object.prototype.hasOwnProperty.call(value, key);
 export const diffMmoommAuthoringBundles = (from, to, basePath = '') => {
     const differences = [];

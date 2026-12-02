@@ -1,6 +1,5 @@
 import { z } from 'zod';
-import { mmoommAuthoringBundleSchema, mmoommPlatformCompatibilitySchema, mmoommRelativePathSchema, mmoommSha256Schema } from './bundle.js';
-import { validateMmoommAuthoringBundle } from './codec.js';
+import { mmoommAuthoringBundleSchema, mmoommPlatformCompatibilitySchema, mmoommRelativePathSchema, mmoommSha256Schema, validateMmoommAuthoringBundle } from './bundle.js';
 const unsafeJsonKeys = new Set(['__proto__', 'prototype', 'constructor']);
 const safeJsonObjectInput = (value) => {
     if (value === null || typeof value !== 'object' || Array.isArray(value))

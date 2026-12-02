@@ -42,7 +42,7 @@ export default class MmoommAuthoritativeFlightRuntime extends ExtensionModule {
           .filter((sphere) => sphere !== null)
           .slice(0, 64)
       }
-    } catch (error) {
+    } catch {
       // Missing records capability or belt data must keep the room
       // flyable — no colliders instead of a failed room creation.
       occupiedSpheres = []

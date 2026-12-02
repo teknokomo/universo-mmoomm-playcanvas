@@ -3,7 +3,6 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.validateMmoommGeneratorPlan = exports.buildMmoommGeneratorPlan = exports.buildMmoommGeneratorPlanInputSchema = exports.mmoommGeneratorSourceSchema = exports.mmoommGeneratorDefinitionSchema = exports.mmoommProjectManifestSchema = exports.mmoommGeneratorPlanSchema = exports.mmoommGeneratorStepSchema = exports.MMOOMM_GENERATOR_STEP_TYPES = exports.mmoommGeneratorSourcePayloadSchema = exports.mmoommGeneratorSourceRefSchema = exports.mmoommLocalizedNameSchema = exports.mmoommGeneratorRecordSchema = exports.mmoommGeneratorJsonValueSchema = void 0;
 const zod_1 = require("zod");
 const bundle_1 = require("./bundle");
-const codec_1 = require("./codec");
 const unsafeJsonKeys = new Set(['__proto__', 'prototype', 'constructor']);
 const safeJsonObjectInput = (value) => {
     if (value === null || typeof value !== 'object' || Array.isArray(value))
@@ -262,7 +261,7 @@ const requireString = (value, label) => {
         throw new Error(`${label} must be a non-empty string`);
     return value;
 };
-const canonicalBundle = (bundle) => (0, codec_1.validateMmoommAuthoringBundle)({
+const canonicalBundle = (bundle) => (0, bundle_1.validateMmoommAuthoringBundle)({
     ...bundle,
     files: [...bundle.files].sort((left, right) => compareCodeUnits(left.file, right.file)),
     projects: [...bundle.projects]

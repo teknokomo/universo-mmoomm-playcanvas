@@ -134,4 +134,5 @@ export const mmoommAuthoringBundleSchema = z
         }
     }
 });
+export const validateMmoommAuthoringBundle = (value) => mmoommAuthoringBundleSchema.parse(value);
 //# sourceMappingURL=bundle.js.map

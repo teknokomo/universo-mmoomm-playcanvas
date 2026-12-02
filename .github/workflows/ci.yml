@@ -49,6 +49,9 @@ jobs:
       - name: Build
         run: pnpm build
 
+      - name: Verify packed consumer
+        run: pnpm test:packed-consumer
+
       - name: Check product documentation
         run: pnpm docs:check && node --test tools/scripts/check-docs.test.mjs
 

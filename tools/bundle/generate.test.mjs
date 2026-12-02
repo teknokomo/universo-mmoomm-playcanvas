@@ -235,12 +235,12 @@ test('script and runtime module sources are canonical, hashed and not duplicated
   )
   assert.equal(
     modules.find((module) => module.codename === 'fixed-tick-flight-runtime').source.sha256,
-    '92771814b5ee26e7c42c0a3dd3510bd8cd4b5bc9093c59f62fd44abf3f6288ad'
+    '1deafe9047f0f28684f643e6cd834fb6630ba1b8d2e11329735f25d4dd136480'
   )
   assert.equal(modules.find((module) => module.codename === 'fixed-tick-flight-runtime').scope, 'metahub')
   assert.equal(modules.find((module) => module.codename === 'flight-math').scope, 'general')
   const posting = stepParams(plan, 'createEconomyPostingModule')
-  assert.equal(posting.source.sha256, '8303ac66c3627f200bdd88473de7a838f433f46b33d21c51b86d538ff66e91cd')
+  assert.equal(posting.source.sha256, '00f8349f5643de98ef31202cf634821d7174355d9db202134ce7c62ca1be5eb1')
   assert.equal(sha256(posting.source.text), posting.source.sha256)
   assert.match(posting.source.text, /const CURRENCY_CODE = 'CR'/u)
   for (const module of modules) assert.equal(sha256(module.source.text), module.source.sha256)

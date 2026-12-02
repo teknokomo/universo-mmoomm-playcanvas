@@ -165,3 +165,5 @@ export const mmoommAuthoringBundleSchema = z
   })
 
 export type MmoommAuthoringBundle = z.infer<typeof mmoommAuthoringBundleSchema>
+
+export const validateMmoommAuthoringBundle = (value: unknown): MmoommAuthoringBundle => mmoommAuthoringBundleSchema.parse(value)

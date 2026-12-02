@@ -8,7 +8,6 @@ import { ExtensionModule, OnEvent } from '@teknokomo/platformo-react-contracts/e
 // lockstep without touching this module source.
 const CURRENCY_CODE = 'CR'
 const SELL_NOMENCLATURE_CODE = 'ORE'
-const BUY_NOMENCLATURE_CODE = 'FUEL'
 const WALLET_LEDGER_CODE = 'WalletLedger'
 const INVENTORY_LEDGER_CODE = 'InventoryLedger'
 

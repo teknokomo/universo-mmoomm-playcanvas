@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.mmoommAuthoringBundleSchema = exports.mmoommPlatformCompatibilitySchema = exports.mmoommRelativePathSchema = exports.mmoommEditorBuildLockHashSchema = exports.mmoommRevisionSchema = exports.mmoommSha256Schema = void 0;
+exports.validateMmoommAuthoringBundle = exports.mmoommAuthoringBundleSchema = exports.mmoommPlatformCompatibilitySchema = exports.mmoommRelativePathSchema = exports.mmoommEditorBuildLockHashSchema = exports.mmoommRevisionSchema = exports.mmoommSha256Schema = void 0;
 const zod_1 = require("zod");
 exports.mmoommSha256Schema = zod_1.z.string().regex(/^[a-f0-9]{64}$/u);
 exports.mmoommRevisionSchema = zod_1.z.string().regex(/^[a-f0-9]{40}$/u);
@@ -137,4 +137,6 @@ exports.mmoommAuthoringBundleSchema = zod_1.z
         }
     }
 });
+const validateMmoommAuthoringBundle = (value) => exports.mmoommAuthoringBundleSchema.parse(value);
+exports.validateMmoommAuthoringBundle = validateMmoommAuthoringBundle;
 //# sourceMappingURL=bundle.js.map

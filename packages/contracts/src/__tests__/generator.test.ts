@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
-import { canonicalizeMmoommGeneratorPlan, validateMmoommAuthoringBundle } from '../authoring/codec'
+import { canonicalizeMmoommGeneratorPlan } from '../authoring/codec'
+import { validateMmoommAuthoringBundle } from '../authoring/bundle'
 import {
   buildMmoommGeneratorPlan,
   MMOOMM_GENERATOR_STEP_TYPES,

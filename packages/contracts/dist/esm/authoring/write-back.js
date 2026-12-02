@@ -17,6 +17,9 @@ export const mmoommWriteBackPathSchema = mmoommRelativePathSchema
     .refine((value) => !value.split('/').some((segment) => segment === '' || segment === '.'), {
     message: 'Expected a canonical repository-relative path without empty or current-directory segments'
 })
+    .refine((value) => /^packages\/authoring\/(?:src|modules|projects)\//u.test(value), {
+    message: 'Write-back targets must stay under packages/authoring/src, packages/authoring/modules, or packages/authoring/projects'
+})
     .refine((value) => !value.includes(':') && !value.split('/').some((segment) => /[.\s]$/u.test(segment)), {
     message: 'Expected a portable repository-relative path without drive prefixes or ambiguous segments'
 })

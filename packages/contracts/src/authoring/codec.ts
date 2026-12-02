@@ -1,7 +1,6 @@
 import stableStringify from 'json-stable-stringify'
 import type { MmoommAuthoringBundle } from './bundle'
 import type { MmoommGeneratorPlan } from './generator'
-import { mmoommAuthoringBundleSchema } from './bundle'
 
 /** Sole JSON serializer for authoring values: recursive code-unit key order, unchanged array order. */
 export const canonicalizeMmoommJson = (value: unknown): string => {
@@ -16,8 +15,6 @@ export const canonicalizeMmoommAuthoringBundle = (value: MmoommAuthoringBundle |
 
 /** Plan convenience wrapper; all serialization remains in the canonical authoring codec. */
 export const canonicalizeMmoommGeneratorPlan = (plan: MmoommGeneratorPlan): string => canonicalizeMmoommAuthoringBundle(plan)
-
-export const validateMmoommAuthoringBundle = (value: unknown): MmoommAuthoringBundle => mmoommAuthoringBundleSchema.parse(value)
 
 export type MmoommBundleDifference = {
   path: string

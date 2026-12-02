@@ -68,4 +68,5 @@ export declare const mmoommAuthoringBundleSchema: z.ZodObject<{
     }, z.core.$strict>;
 }, z.core.$strict>;
 export type MmoommAuthoringBundle = z.infer<typeof mmoommAuthoringBundleSchema>;
+export declare const validateMmoommAuthoringBundle: (value: unknown) => MmoommAuthoringBundle;
 //# sourceMappingURL=bundle.d.ts.map

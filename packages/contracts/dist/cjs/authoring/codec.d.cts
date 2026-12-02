@@ -6,7 +6,6 @@ export declare const canonicalizeMmoommJson: (value: unknown) => string;
 export declare const canonicalizeMmoommAuthoringBundle: (value: MmoommAuthoringBundle | MmoommGeneratorPlan) => string;
 /** Plan convenience wrapper; all serialization remains in the canonical authoring codec. */
 export declare const canonicalizeMmoommGeneratorPlan: (plan: MmoommGeneratorPlan) => string;
-export declare const validateMmoommAuthoringBundle: (value: unknown) => MmoommAuthoringBundle;
 export type MmoommBundleDifference = {
     path: string;
     reason: 'added' | 'removed' | 'changed';

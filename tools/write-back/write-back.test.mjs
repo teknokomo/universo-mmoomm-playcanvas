@@ -31,8 +31,8 @@ const fixture = async (t) => {
     })
   }
   await fs.writeFile(path.join(root, 'package.json'), JSON.stringify({ name: '@teknokomo/mmoomm-playcanvas', version: '0.1.0' }))
-  await fs.writeFile(path.join(root, 'packages', 'authoring', 'scene.json'), '{"old":true}\n')
-  return { directory, root, scene: path.join(root, 'packages', 'authoring', 'scene.json') }
+  await fs.writeFile(path.join(root, 'packages', 'authoring', 'src', 'scene.json'), '{"old":true}\n')
+  return { directory, root, scene: path.join(root, 'packages', 'authoring', 'src', 'scene.json') }
 }
 
 const bundleFor = async (root, files) => ({
@@ -140,10 +140,23 @@ test('strict contract rejects unsafe paths, uppercase hashes, duplicate files, u
     product: 'universo-mmoomm',
     productVersion: '0.1.0',
     sourceRevision: 'a'.repeat(64),
-    files: [{ file: 'packages/authoring/scene.json', baseSha256: 'b'.repeat(64), sha256: 'c'.repeat(64), text: '{}' }]
+    files: [{ file: 'packages/authoring/src/scene.json', baseSha256: 'b'.repeat(64), sha256: 'c'.repeat(64), text: '{}' }]
   }
   assert.equal(mmoommWriteBackBundleSchema.safeParse(valid).success, true)
-  for (const file of ['../escape', '/absolute', 'C:/escape', 'a\\b', 'a//b', './a', 'a/../b', 'CON', 'a.', 'a\u0000b']) {
+  for (const file of [
+    '../escape',
+    '/absolute',
+    'C:/escape',
+    'a\\b',
+    'a//b',
+    './a',
+    'a/../b',
+    'CON',
+    'a.',
+    'a\u0000b',
+    'packages/authoring/package.json',
+    'packages/server-policy/src/roomPolicy.ts'
+  ]) {
     assert.equal(mmoommWriteBackBundleSchema.safeParse({ ...valid, files: [{ ...valid.files[0], file }] }).success, false, file)
   }
   assert.equal(mmoommWriteBackBundleSchema.safeParse({ ...valid, files: [{ ...valid.files[0], sha256: 'A'.repeat(64) }] }).success, false)
@@ -151,7 +164,7 @@ test('strict contract rejects unsafe paths, uppercase hashes, duplicate files, u
   assert.equal(
     mmoommWriteBackBundleSchema.safeParse({
       ...valid,
-      files: [valid.files[0], { ...valid.files[0], file: 'packages/authoring/SCENE.json' }]
+      files: [valid.files[0], { ...valid.files[0], file: 'packages/authoring/src/SCENE.json' }]
     }).success,
     false
   )
@@ -159,12 +172,32 @@ test('strict contract rejects unsafe paths, uppercase hashes, duplicate files, u
   assert.equal(mmoommWriteBackBundleSchema.safeParse({ ...valid, files: [{ ...valid.files[0], text: '\ud800' }] }).success, false)
 })
 
+test('write-back refuses code and package files outside the authoring source boundary', async (t) => {
+  const { directory, root } = await fixture(t)
+  rootForTest = root
+  const protectedFile = path.join(root, 'packages', 'server-policy', 'src', 'roomPolicy.ts')
+  await fs.mkdir(path.dirname(protectedFile), { recursive: true })
+  await fs.writeFile(protectedFile, 'export const policy = "protected"\n')
+
+  for (const file of ['packages/server-policy/src/roomPolicy.ts', 'packages/authoring/package.json']) {
+    const value = await bundleFor(root, [
+      { file, baseSha256: MMOOMM_EMPTY_SHA256, sha256: sha256('malicious replacement'), text: 'malicious replacement' }
+    ])
+    const staged = await stage(directory, root, value, `${path.basename(file)}.json`)
+    expectFailure(staged.result, 'INVALID_BUNDLE')
+    const input = await writeInput(directory, value, `apply-${path.basename(file)}.json`)
+    expectFailure(runCli(['apply', '--input', input, '--root', root]), 'INVALID_BUNDLE')
+  }
+
+  assert.equal(await fs.readFile(protectedFile, 'utf8'), 'export const policy = "protected"\n')
+})
+
 test('successful stage/apply writes exact UTF-8, emits deterministic receipt and preserves file mode', async (t) => {
   const { directory, root, scene } = await fixture(t)
   rootForTest = root
   await fs.chmod(scene, 0o640)
   const text = '{"name":"ММООММ","emoji":"🎮"}\n'
-  const value = await bundleFor(root, [await entry('packages/authoring/scene.json', text)])
+  const value = await bundleFor(root, [await entry('packages/authoring/src/scene.json', text)])
   const { result, out } = await stage(directory, root, value)
   assert.equal(result.status, 0, result.stderr)
   assert.equal(result.stdout, `${JSON.stringify({ code: 'STAGED', sourceRevision: value.sourceRevision, files: 1 })}\n`)
@@ -182,13 +215,13 @@ test('successful stage/apply writes exact UTF-8, emits deterministic receipt and
     status: 'applied',
     files: [
       {
-        file: 'packages/authoring/scene.json',
+        file: 'packages/authoring/src/scene.json',
         status: 'updated',
         beforeSha256: value.files[0].baseSha256,
         afterSha256: value.files[0].sha256
       }
     ],
-    changedPaths: ['packages/authoring/scene.json']
+    changedPaths: ['packages/authoring/src/scene.json']
   })
   assert.equal(await fs.readFile(scene, 'utf8'), text)
   assert.equal((await fs.stat(scene)).mode & 0o777, 0o640)
@@ -201,7 +234,7 @@ test('successful stage/apply writes exact UTF-8, emits deterministic receipt and
 test('missing file with zero base is created; nonzero base conflicts without output overwrite', async (t) => {
   const { directory, root } = await fixture(t)
   rootForTest = root
-  const file = 'packages/authoring/new-scene.json'
+  const file = 'packages/authoring/src/new-scene.json'
   const value = await bundleFor(root, [{ file, baseSha256: MMOOMM_EMPTY_SHA256, sha256: sha256('{}\n'), text: '{}\n' }])
   const created = await stage(directory, root, value)
   assert.equal(created.result.status, 0, created.result.stderr)
@@ -223,13 +256,13 @@ test('missing file with zero base is created; nonzero base conflicts without out
 test('stage base conflict is structured, fail-closed and leaves every repository file unchanged', async (t) => {
   const { directory, root, scene } = await fixture(t)
   rootForTest = root
-  const value = await bundleFor(root, [{ ...(await entry('packages/authoring/scene.json', 'new')), baseSha256: 'a'.repeat(64) }])
+  const value = await bundleFor(root, [{ ...(await entry('packages/authoring/src/scene.json', 'new')), baseSha256: 'a'.repeat(64) }])
   await fs.writeFile(path.join(directory, 'write-back-staged.json'), 'sentinel')
   const { result } = await stage(directory, root, value)
   const error = expectFailure(result, 'BASE_CONFLICT')
   assert.deepEqual(error.conflicts, [
     {
-      file: 'packages/authoring/scene.json',
+      file: 'packages/authoring/src/scene.json',
       expectedBaseSha256: 'a'.repeat(64),
       actualBaseSha256: sha256('{"old":true}\n'),
       reason: 'base_hash_mismatch'
@@ -242,11 +275,11 @@ test('stage base conflict is structured, fail-closed and leaves every repository
 test('apply revalidates a stale staged base and preflights all files before writing any', async (t) => {
   const { directory, root, scene } = await fixture(t)
   rootForTest = root
-  const second = path.join(root, 'packages', 'authoring', 'second.json')
+  const second = path.join(root, 'packages', 'authoring', 'src', 'second.json')
   await fs.writeFile(second, 'second-old')
   const value = await bundleFor(root, [
-    await entry('packages/authoring/scene.json', 'scene-new'),
-    await entry('packages/authoring/second.json', 'second-new')
+    await entry('packages/authoring/src/scene.json', 'scene-new'),
+    await entry('packages/authoring/src/second.json', 'second-new')
   ])
   const staged = await stage(directory, root, value)
   assert.equal(staged.result.status, 0, staged.result.stderr)
@@ -265,14 +298,14 @@ test('traversal, absolute paths, symlink files and symlink parents fail closed',
     '../outside.txt',
     '/tmp/escape.txt',
     'C:/escape.txt',
-    'packages/authoring/link.json',
-    'packages/authoring/link/escape.json'
+    'packages/authoring/src/link.json',
+    'packages/authoring/src/link/escape.json'
   ]) {
     await t.test(file, async (t) => {
       const local = await fixture(t)
       rootForTest = local.root
-      await fs.symlink(outside, path.join(local.root, 'packages', 'authoring', 'link.json'))
-      await fs.symlink(directory, path.join(local.root, 'packages', 'authoring', 'link'))
+      await fs.symlink(outside, path.join(local.root, 'packages', 'authoring', 'src', 'link.json'))
+      await fs.symlink(directory, path.join(local.root, 'packages', 'authoring', 'src', 'link'))
       const value = await bundleFor(local.root, [{ file, baseSha256: MMOOMM_EMPTY_SHA256, sha256: sha256('bad'), text: 'bad' }])
       const staged = await stage(local.directory, local.root, value)
       expectFailure(staged.result, file.includes('/') && !file.startsWith('packages/') ? 'INVALID_BUNDLE' : 'INVALID_TARGET')
@@ -284,8 +317,8 @@ test('traversal, absolute paths, symlink files and symlink parents fail closed',
 test('non-regular targets and missing parent directories are refused', async (t) => {
   const { directory, root } = await fixture(t)
   rootForTest = root
-  await fs.mkdir(path.join(root, 'packages', 'authoring', 'directory.json'))
-  for (const file of ['packages/authoring/directory.json', 'packages/authoring/missing/child.json']) {
+  await fs.mkdir(path.join(root, 'packages', 'authoring', 'src', 'directory.json'))
+  for (const file of ['packages/authoring/src/directory.json', 'packages/authoring/src/missing/child.json']) {
     const value = await bundleFor(root, [{ file, baseSha256: MMOOMM_EMPTY_SHA256, sha256: sha256('{}'), text: '{}' }])
     const staged = await stage(directory, root, value)
     expectFailure(staged.result, 'INVALID_TARGET')
@@ -295,7 +328,7 @@ test('non-regular targets and missing parent directories are refused', async (t)
 test('oversized UTF-8 text and mismatched target hashes fail validation', async (t) => {
   const { directory, root } = await fixture(t)
   rootForTest = root
-  const original = await entry('packages/authoring/scene.json', 'new')
+  const original = await entry('packages/authoring/src/scene.json', 'new')
   for (const value of [
     { ...original, text: 'é'.repeat(2.5 * 1024 * 1024 + 1) },
     { ...original, sha256: 'a'.repeat(64) }
@@ -308,7 +341,7 @@ test('oversized UTF-8 text and mismatched target hashes fail validation', async 
 test('tampered staged text is rejected before apply writes', async (t) => {
   const { directory, root, scene } = await fixture(t)
   rootForTest = root
-  const staged = await stage(directory, root, await bundleFor(root, [await entry('packages/authoring/scene.json', 'new')]))
+  const staged = await stage(directory, root, await bundleFor(root, [await entry('packages/authoring/src/scene.json', 'new')]))
   assert.equal(staged.result.status, 0, staged.result.stderr)
   const value = JSON.parse(await fs.readFile(staged.out, 'utf8'))
   value.files[0].text = 'tampered'
@@ -360,13 +393,13 @@ test('apply regenerates a valid staged script and its complete project manifest 
 test('atomic rollback restores earlier writes when a later publish fails', async (t) => {
   const { directory, root, scene } = await fixture(t)
   rootForTest = root
-  const second = path.join(root, 'packages', 'authoring', 'second.json')
-  const created = path.join(root, 'packages', 'authoring', 'new.json')
+  const second = path.join(root, 'packages', 'authoring', 'src', 'second.json')
+  const created = path.join(root, 'packages', 'authoring', 'src', 'new.json')
   await fs.writeFile(second, 'second-old')
   const value = await bundleFor(root, [
-    { file: 'packages/authoring/new.json', baseSha256: MMOOMM_EMPTY_SHA256, sha256: sha256('new-created'), text: 'new-created' },
-    await entry('packages/authoring/scene.json', 'scene-new'),
-    await entry('packages/authoring/second.json', 'second-new')
+    { file: 'packages/authoring/src/new.json', baseSha256: MMOOMM_EMPTY_SHA256, sha256: sha256('new-created'), text: 'new-created' },
+    await entry('packages/authoring/src/scene.json', 'scene-new'),
+    await entry('packages/authoring/src/second.json', 'second-new')
   ])
   const staged = await stage(directory, root, value)
   assert.equal(staged.result.status, 0, staged.result.stderr)
@@ -389,11 +422,11 @@ test('atomic rollback restores earlier writes when a later publish fails', async
 test('a conflict at the final per-file check rolls back an earlier commit', async (t) => {
   const { directory, root, scene } = await fixture(t)
   rootForTest = root
-  const second = path.join(root, 'packages', 'authoring', 'second.json')
+  const second = path.join(root, 'packages', 'authoring', 'src', 'second.json')
   await fs.writeFile(second, 'second-old')
   const value = await bundleFor(root, [
-    await entry('packages/authoring/scene.json', 'scene-new'),
-    await entry('packages/authoring/second.json', 'second-new')
+    await entry('packages/authoring/src/scene.json', 'scene-new'),
+    await entry('packages/authoring/src/second.json', 'second-new')
   ])
   const staged = await stage(directory, root, value)
   assert.equal(staged.result.status, 0, staged.result.stderr)
@@ -411,7 +444,7 @@ test('a conflict at the final per-file check rolls back an earlier commit', asyn
 test('a writer that races target quarantine is restored instead of clobbered', async (t) => {
   const { directory, root, scene } = await fixture(t)
   rootForTest = root
-  const staged = await stage(directory, root, await bundleFor(root, [await entry('packages/authoring/scene.json', 'scene-new')]))
+  const staged = await stage(directory, root, await bundleFor(root, [await entry('packages/authoring/src/scene.json', 'scene-new')]))
   assert.equal(staged.result.status, 0, staged.stderr)
   const originalRename = fs.rename
   let injected = false
@@ -432,7 +465,7 @@ test('a writer that races target quarantine is restored instead of clobbered', a
 test('a racing creator is never overwritten by prepared write-back content', async (t) => {
   const { directory, root } = await fixture(t)
   rootForTest = root
-  const file = 'packages/authoring/racing-created.json'
+  const file = 'packages/authoring/src/racing-created.json'
   const target = path.join(root, file)
   const value = await bundleFor(root, [{ file, baseSha256: MMOOMM_EMPTY_SHA256, sha256: sha256('prepared'), text: 'prepared' }])
   const staged = await stage(directory, root, value)
@@ -456,7 +489,7 @@ test('a racing creator is never overwritten by prepared write-back content', asy
 test('a second same-process apply observes the active root owner instead of recovering it as stale', async (t) => {
   const { directory, root } = await fixture(t)
   rootForTest = root
-  const staged = await stage(directory, root, await bundleFor(root, [await entry('packages/authoring/scene.json', 'scene-new')]))
+  const staged = await stage(directory, root, await bundleFor(root, [await entry('packages/authoring/src/scene.json', 'scene-new')]))
   assert.equal(staged.result.status, 0, staged.stderr)
   const originalLink = fs.link
   let release
@@ -483,13 +516,13 @@ test('a second same-process apply observes the active root owner instead of reco
     await first
     mock.mock.restore()
   }
-  assert.equal(await fs.readFile(path.join(root, 'packages/authoring/scene.json'), 'utf8'), 'scene-new')
+  assert.equal(await fs.readFile(path.join(root, 'packages/authoring/src/scene.json'), 'utf8'), 'scene-new')
 })
 
 test('repeat apply conflicts rather than overwriting; an already-current bundle is a deterministic no-op', async (t) => {
   const { directory, root, scene } = await fixture(t)
   rootForTest = root
-  const value = await bundleFor(root, [await entry('packages/authoring/scene.json', 'new')])
+  const value = await bundleFor(root, [await entry('packages/authoring/src/scene.json', 'new')])
   const staged = await stage(directory, root, value)
   assert.equal(staged.result.status, 0, staged.result.stderr)
   assert.equal(runCli(['apply', '--input', staged.out, '--root', root]).status, 0)
@@ -544,7 +577,7 @@ test('input JSON and existing targets are bounded before full allocation', async
 
   await fs.truncate(scene, MAX_TARGET_BYTES + 1)
   const value = await bundleFor(root, [
-    { file: 'packages/authoring/scene.json', baseSha256: MMOOMM_EMPTY_SHA256, sha256: sha256('new'), text: 'new' }
+    { file: 'packages/authoring/src/scene.json', baseSha256: MMOOMM_EMPTY_SHA256, sha256: sha256('new'), text: 'new' }
   ])
   const input = await writeInput(directory, value, 'bounded.json')
   expectFailure(runCli(['stage', '--input', input, '--root', root, '--out', out]), 'INVALID_TARGET')
@@ -554,10 +587,10 @@ test('input JSON and existing targets are bounded before full allocation', async
 test('rollback never deletes an externally replaced newly created file', async (t) => {
   const { directory, root, scene } = await fixture(t)
   rootForTest = root
-  const created = path.join(root, 'packages', 'authoring', 'a-created.json')
+  const created = path.join(root, 'packages', 'authoring', 'src', 'a-created.json')
   const value = await bundleFor(root, [
-    { file: 'packages/authoring/a-created.json', baseSha256: MMOOMM_EMPTY_SHA256, sha256: sha256('created'), text: 'created' },
-    await entry('packages/authoring/scene.json', 'scene-new')
+    { file: 'packages/authoring/src/a-created.json', baseSha256: MMOOMM_EMPTY_SHA256, sha256: sha256('created'), text: 'created' },
+    await entry('packages/authoring/src/scene.json', 'scene-new')
   ])
   const staged = await stage(directory, root, value)
   assert.equal(staged.result.status, 0, staged.result.stderr)
@@ -586,7 +619,7 @@ test('anchored publication cannot follow a concurrently symlinked ancestor', asy
   const outside = path.join(directory, 'outside')
   await fs.mkdir(outside)
   await fs.writeFile(path.join(outside, 'sentinel'), 'outside')
-  const value = await bundleFor(root, [await entry('packages/authoring/scene.json', 'anchored-new')])
+  const value = await bundleFor(root, [await entry('packages/authoring/src/scene.json', 'anchored-new')])
   const staged = await stage(directory, root, value)
   assert.equal(staged.result.status, 0, staged.result.stderr)
   const originalRename = fs.rename
@@ -604,7 +637,7 @@ test('anchored publication cannot follow a concurrently symlinked ancestor', asy
   mock.mock.restore()
   assert.equal(receipt.status, 'applied')
   assert.equal(swapped, true)
-  assert.equal(await fs.readFile(path.join(moved, 'scene.json'), 'utf8'), 'anchored-new')
+  assert.equal(await fs.readFile(path.join(moved, 'src', 'scene.json'), 'utf8'), 'anchored-new')
   assert.deepEqual(await fs.readdir(outside), ['sentinel'])
   assert.equal(await fs.readFile(path.join(outside, 'sentinel'), 'utf8'), 'outside')
 })
@@ -612,13 +645,13 @@ test('anchored publication cannot follow a concurrently symlinked ancestor', asy
 test('a crash after the first publication is recovered by rolling back the durable journal', async (t) => {
   const { directory, root } = await fixture(t)
   rootForTest = root
-  const first = path.join(root, 'packages', 'authoring', 'a.json')
-  const second = path.join(root, 'packages', 'authoring', 'b.json')
+  const first = path.join(root, 'packages', 'authoring', 'src', 'a.json')
+  const second = path.join(root, 'packages', 'authoring', 'src', 'b.json')
   await fs.writeFile(first, 'a-old')
   await fs.writeFile(second, 'b-old')
   const value = await bundleFor(root, [
-    await entry('packages/authoring/a.json', 'a-new'),
-    await entry('packages/authoring/b.json', 'b-new')
+    await entry('packages/authoring/src/a.json', 'a-new'),
+    await entry('packages/authoring/src/b.json', 'b-new')
   ])
   const staged = await stage(directory, root, value)
   assert.equal(staged.result.status, 0, staged.result.stderr)
@@ -644,13 +677,13 @@ test('a crash after the first publication is recovered by rolling back the durab
 test('a crash during rollback recovers a quarantined file without losing its backup', async (t) => {
   const { directory, root } = await fixture(t)
   rootForTest = root
-  const first = path.join(root, 'packages', 'authoring', 'a.json')
-  const second = path.join(root, 'packages', 'authoring', 'b.json')
+  const first = path.join(root, 'packages', 'authoring', 'src', 'a.json')
+  const second = path.join(root, 'packages', 'authoring', 'src', 'b.json')
   await fs.writeFile(first, 'a-old')
   await fs.writeFile(second, 'b-old')
   const value = await bundleFor(root, [
-    await entry('packages/authoring/a.json', 'a-new'),
-    await entry('packages/authoring/b.json', 'b-new')
+    await entry('packages/authoring/src/a.json', 'a-new'),
+    await entry('packages/authoring/src/b.json', 'b-new')
   ])
   const staged = await stage(directory, root, value)
   assert.equal(staged.result.status, 0, staged.result.stderr)
@@ -671,13 +704,13 @@ test('a crash during rollback recovers a quarantined file without losing its bac
 test('recovery preserves external changes and leaves the journal for explicit inspection', async (t) => {
   const { directory, root } = await fixture(t)
   rootForTest = root
-  const first = path.join(root, 'packages', 'authoring', 'a.json')
-  const second = path.join(root, 'packages', 'authoring', 'b.json')
+  const first = path.join(root, 'packages', 'authoring', 'src', 'a.json')
+  const second = path.join(root, 'packages', 'authoring', 'src', 'b.json')
   await fs.writeFile(first, 'a-old')
   await fs.writeFile(second, 'b-old')
   const value = await bundleFor(root, [
-    await entry('packages/authoring/a.json', 'a-new'),
-    await entry('packages/authoring/b.json', 'b-new')
+    await entry('packages/authoring/src/a.json', 'a-new'),
+    await entry('packages/authoring/src/b.json', 'b-new')
   ])
   const staged = await stage(directory, root, value)
   assert.equal(staged.result.status, 0, staged.result.stderr)
@@ -761,7 +794,7 @@ test('manifest symlinks, reserved state paths and no-op applies fail closed or w
   await fs.writeFile(outsideManifest, JSON.stringify({ name: '@teknokomo/mmoomm-playcanvas', version: '0.1.0' }))
   await fs.rm(path.join(root, 'package.json'))
   await fs.symlink(outsideManifest, path.join(root, 'package.json'))
-  const valid = await bundleFor(root, [await entry('packages/authoring/scene.json', 'new')])
+  const valid = await bundleFor(root, [await entry('packages/authoring/src/scene.json', 'new')])
   expectFailure((await stage(directory, root, valid)).result, 'INVALID_INPUT')
   await fs.rm(path.join(root, 'package.json'))
   await fs.writeFile(path.join(root, 'package.json'), JSON.stringify({ name: '@teknokomo/mmoomm-playcanvas', version: '0.1.0' }))
@@ -769,7 +802,7 @@ test('manifest symlinks, reserved state paths and no-op applies fail closed or w
   const reserved = await bundleFor(root, [
     { file: '.mmoomm-write-back/journal.json', baseSha256: MMOOMM_EMPTY_SHA256, sha256: sha256('{}'), text: '{}' }
   ])
-  expectFailure((await stage(directory, root, reserved, 'reserved.json')).result, 'INVALID_TARGET')
+  expectFailure((await stage(directory, root, reserved, 'reserved.json')).result, 'INVALID_BUNDLE')
 
   const current = {
     ...valid,
@@ -807,7 +840,7 @@ test('CLI validates arguments and product identity/version', async (t) => {
   }
   assert.match(runCli(['--help']).stdout, /Usage: mmoomm-bundle stage/u)
   rootForTest = root
-  const wrongVersion = { ...(await bundleFor(root, [await entry('packages/authoring/scene.json', 'new')])), productVersion: '9.9.9' }
+  const wrongVersion = { ...(await bundleFor(root, [await entry('packages/authoring/src/scene.json', 'new')])), productVersion: '9.9.9' }
   const staged = await stage(directory, root, wrongVersion)
   expectFailure(staged.result, 'INVALID_BUNDLE')
 })
