@@ -79,6 +79,44 @@ test('CLI output is repeat-stable and default equals --plan-only', () => {
   assert.equal(JSON.stringify(plan).includes('metahub_snapshot_bundle'), false)
 })
 
+test('CLI uses validated host compatibility overrides without changing product source', () => {
+  const expectedCompatibility = {
+    platformRevision: 'a'.repeat(40),
+    editorBuildLockHash: `sha256:${'f'.repeat(64)}`
+  }
+  const result = runCli(['--plan-only'], {
+    env: {
+      ...process.env,
+      MMOOMM_HOST_PLATFORM_REVISION: expectedCompatibility.platformRevision,
+      MMOOMM_HOST_EDITOR_BUILD_LOCK_HASH: expectedCompatibility.editorBuildLockHash
+    }
+  })
+  assert.equal(result.status, 0, result.stderr)
+  assert.deepEqual(JSON.parse(result.stdout).platformCompatibility, {
+    platformRevision: expectedCompatibility.platformRevision,
+    editor: 'v2.30.4',
+    editorBuildLockHash: expectedCompatibility.editorBuildLockHash,
+    runtimeEngine: '2.21.4',
+    colyseusProtocol: 1
+  })
+
+  const invalid = runCli(['--plan-only'], {
+    env: {
+      ...process.env,
+      MMOOMM_HOST_PLATFORM_REVISION: expectedCompatibility.platformRevision,
+      MMOOMM_HOST_EDITOR_BUILD_LOCK_HASH: 'not-a-hash'
+    }
+  })
+  assert.notEqual(invalid.status, 0)
+  assert.match(invalid.stderr, /MMOOMM_HOST_EDITOR_BUILD_LOCK_HASH must be a sha256 digest/u)
+
+  const incomplete = runCli(['--plan-only'], {
+    env: { ...process.env, MMOOMM_HOST_PLATFORM_REVISION: expectedCompatibility.platformRevision }
+  })
+  assert.notEqual(incomplete.status, 0)
+  assert.match(incomplete.stderr, /requires both platform revision and Editor build-lock hash/u)
+})
+
 test('bundle inventory hashes every raw authoring source and manifests match', async () => {
   const bundle = JSON.parse(generate(['--bundle-only']))
   assert.ok(bundle.files.length > 0)
@@ -303,6 +341,31 @@ test('packed root artifact exposes an executable repeat-stable generator bin', a
   assert.equal(second.status, 0, second.stderr)
   assert.equal(first.stdout, second.stdout)
   assert.equal(JSON.parse(first.stdout).product, 'universo-mmoomm')
+
+  const hostPlatformRevision = 'a'.repeat(40)
+  const hostEditorBuildLockHash = `sha256:${'b'.repeat(64)}`
+  const hostPlan = spawnSync(bin, ['--bundle-only'], {
+    cwd: packageRoot,
+    encoding: 'utf8',
+    maxBuffer: 5 * 1024 * 1024,
+    env: {
+      ...process.env,
+      MMOOMM_HOST_PLATFORM_REVISION: hostPlatformRevision,
+      MMOOMM_HOST_EDITOR_BUILD_LOCK_HASH: hostEditorBuildLockHash
+    }
+  })
+  assert.equal(hostPlan.status, 0, hostPlan.stderr)
+  assert.equal(JSON.parse(hostPlan.stdout).platformCompatibility.platformRevision, hostPlatformRevision)
+  assert.equal(JSON.parse(hostPlan.stdout).platformCompatibility.editorBuildLockHash, hostEditorBuildLockHash)
+
+  const incompleteHostPlan = spawnSync(bin, ['--bundle-only'], {
+    cwd: packageRoot,
+    encoding: 'utf8',
+    maxBuffer: 5 * 1024 * 1024,
+    env: { ...process.env, MMOOMM_HOST_PLATFORM_REVISION: hostPlatformRevision }
+  })
+  assert.notEqual(incompleteHostPlan.status, 0)
+  assert.match(incompleteHostPlan.stderr, /requires both platform revision and Editor build-lock hash/u)
 })
 
 test('generator core stays Node-free and imports no Platformo, Playwright or backend code', async () => {

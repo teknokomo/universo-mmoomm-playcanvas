@@ -32,6 +32,25 @@ Default (and --plan-only): write a self-contained MmoommGeneratorPlan JSON to st
 const defaultRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
 const maxSourceBytes = 5 * 1024 * 1024
 
+const resolvePlatformCompatibility = (environment = process.env) => {
+  const platformRevision = environment.MMOOMM_HOST_PLATFORM_REVISION?.trim()
+  const editorBuildLockHash = environment.MMOOMM_HOST_EDITOR_BUILD_LOCK_HASH?.trim()
+  if (Boolean(platformRevision) !== Boolean(editorBuildLockHash)) {
+    throw new Error('MMOOMM host compatibility requires both platform revision and Editor build-lock hash')
+  }
+  if (platformRevision && !/^[a-f0-9]{40}$/u.test(platformRevision)) {
+    throw new Error('MMOOMM_HOST_PLATFORM_REVISION must be a 40-character lowercase Git SHA-1')
+  }
+  if (editorBuildLockHash && !/^sha256:[a-f0-9]{64}$/u.test(editorBuildLockHash)) {
+    throw new Error('MMOOMM_HOST_EDITOR_BUILD_LOCK_HASH must be a sha256 digest')
+  }
+  return {
+    ...MMOOMM_PLATFORM_COMPATIBILITY,
+    ...(platformRevision ? { platformRevision } : {}),
+    ...(editorBuildLockHash ? { editorBuildLockHash } : {})
+  }
+}
+
 const parseArgs = (argv) => {
   const options = { root: defaultRoot, out: null, planOnly: false, bundleOnly: false, help: false }
   for (let index = 0; index < argv.length; index += 1) {
@@ -115,7 +134,7 @@ const requireSource = (sources, file, label) => {
 
 const projectFile = (manifestFile, file) => path.posix.join(path.posix.dirname(manifestFile), file)
 
-export const buildBundle = async (productVersion, files) => {
+export const buildBundle = async (productVersion, files, platformCompatibility = MMOOMM_PLATFORM_COMPATIBILITY) => {
   const sources = sourceMap(files)
   const projects = MMOOMM_GENERATOR_DEFINITION.projects.map((definition) => {
     const manifestSource = requireSource(sources, definition.manifestFile, 'Project manifest')
@@ -204,7 +223,7 @@ export const buildBundle = async (productVersion, files) => {
     schemaVersion: 1,
     product: 'universo-mmoomm',
     productVersion,
-    platformCompatibility: MMOOMM_PLATFORM_COMPATIBILITY,
+    platformCompatibility,
     projects,
     files: files.map(({ file, sha256 }) => ({ file, sha256 })),
     modules,
@@ -254,8 +273,9 @@ const run = async () => {
   if (packageJson.name !== '@teknokomo/mmoomm-playcanvas' || typeof packageJson.version !== 'string' || !packageJson.version) {
     throw new Error('Product root package name or version is invalid')
   }
+  const platformCompatibility = resolvePlatformCompatibility()
   const files = await scanAuthoringFiles(root)
-  const bundle = await buildBundle(packageJson.version, files)
+  const bundle = await buildBundle(packageJson.version, files, platformCompatibility)
   const plan = buildMmoommGeneratorPlan({
     sourceBundle: bundle,
     sourceRevision: bundle.provenance.sourceRevision,

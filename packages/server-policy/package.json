@@ -39,6 +39,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "devDependencies": {
+    "@teknokomo/mmoomm-contracts": "workspace:*",
     "typescript": "^5.8.3",
     "vitest": "^4.1.6"
   },

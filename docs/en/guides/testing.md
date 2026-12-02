@@ -37,6 +37,8 @@ The deterministic ZIP stores exactly one `bundle.json` entry and preserves its e
 
 Platformo integration uses the pinned revision `62cc34c4315a8fc9283ce4dc67539a8daa1ffeb2`, a fresh disposable test database and the dedicated local Supabase minimal stack. It must prove snapshot import, publication, runtime, economy/mining, persistence, two users, isolation, access denial and incompatible-version rejection.
 
+For an integration plan, Platformo computes its current Git revision and Editor build-lock fingerprint and passes them as `MMOOMM_HOST_PLATFORM_REVISION` and `MMOOMM_HOST_EDITOR_BUILD_LOCK_HASH` to the product CLI. The CLI validates both values and embeds them in the plan. Standalone product generation uses the documented baseline profile; the product repository does not pin the consuming host's live lockfile.
+
 ## Evidence
 
 Every result records command, both repository revisions, environment, exit code, CI/evidence link and explicit skips. Screenshots include locale, theme, viewport, command and provenance.

@@ -1,3 +1,4 @@
+import { createMmoommRoomSimulation } from './roomSimulation.js';
 const MAX_INPUT_SEQUENCE_WINDOW = 32;
 const MAX_SCENE_COORDINATE_ABS = 100000;
 const isValidIntent = (intent) => {
@@ -27,13 +28,14 @@ const isValidIntent = (intent) => {
 };
 /**
  * Creates a policy scoped to exactly one authoritative MMOOMM room.
- * Platformo performs authentication and transport; this policy owns product
- * seat semantics and rejects reordered/forged movement intents.
+ * Platformo performs authentication, transport and access rechecks; this policy
+ * owns seat semantics, intent ordering and the authoritative MMOOMM simulation.
  */
-export const createMmoommServerRoomPolicy = (options) => {
+export const createMmoommServerRoomPolicy = (options, movementPrimitives) => {
     if (!options.productVersion || !Number.isInteger(options.protocolVersion) || options.protocolVersion <= 0 || !options.schemaFingerprint) {
         throw new Error('MMOOMM_ROOM_POLICY_OPTIONS_INVALID');
     }
+    const simulation = createMmoommRoomSimulation(options, movementPrimitives);
     const usersByShip = new Map();
     const shipsByUser = new Map();
     const lastSequenceByShip = new Map();
@@ -46,7 +48,7 @@ export const createMmoommServerRoomPolicy = (options) => {
             shipsByUser.delete(userId);
     };
     return {
-        policyVersion: 1,
+        policyVersion: 2,
         onCreate() {
             if (disposed)
                 throw new Error('MMOOMM_ROOM_POLICY_DISPOSED');
@@ -95,6 +97,13 @@ export const createMmoommServerRoomPolicy = (options) => {
             }
             lastSequenceByShip.set(event.shipId, event.intent.seq);
             return true;
+        },
+        resolveSpawnPosition(ships) {
+            return disposed ? null : simulation.resolveSpawnPosition(ships);
+        },
+        simulateTick(tick) {
+            if (!disposed)
+                simulation.simulateTick(tick);
         },
         onDispose() {
             if (disposed)

@@ -304,6 +304,9 @@ importers:
 
   packages/server-policy:
     devDependencies:
+      '@teknokomo/mmoomm-contracts':
+        specifier: workspace:*
+        version: link:../contracts
       typescript:
         specifier: ^5.8.3
         version: 5.9.3

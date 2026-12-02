@@ -328,7 +328,6 @@ export declare const mmoommRuntimeMetadataSchema: z.ZodObject<{
             }, z.core.$strip>>;
         }, z.core.$strip>>;
     }, z.core.$strip>>;
-    provenance: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodUnknown>>;
 }, z.core.$strip>;
 export type MmoommRuntimeMetadata = z.infer<typeof mmoommRuntimeMetadataSchema>;
 export declare const normalizeMmoommRuntimeMetadata: (value: unknown) => MmoommRuntimeMetadata | null;

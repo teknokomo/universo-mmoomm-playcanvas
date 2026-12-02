@@ -105,8 +105,7 @@ exports.mmoommVisualLabSceneSchema = zod_1.z
 exports.mmoommRuntimeMetadataSchema = zod_1.z
     .object({
     scene: exports.mmoommRuntimeSceneSchema.optional(),
-    visualLab: exports.mmoommVisualLabSceneSchema.optional(),
-    provenance: zod_1.z.record(zod_1.z.string(), zod_1.z.unknown()).optional()
+    visualLab: exports.mmoommVisualLabSceneSchema.optional()
 })
     .strip();
 const normalizeMmoommRuntimeMetadata = (value) => {
@@ -118,23 +117,31 @@ const normalizeMmoommRuntimeMetadata = (value) => {
         normalized.scene = parsed.data.scene;
     if (parsed.data.visualLab)
         normalized.visualLab = parsed.data.visualLab;
-    if (parsed.data.provenance)
-        normalized.provenance = parsed.data.provenance;
     return Object.keys(normalized).length > 0 ? normalized : null;
 };
 exports.normalizeMmoommRuntimeMetadata = normalizeMmoommRuntimeMetadata;
+const playCanvasRuntimeManifestMetadataSchema = zod_1.z
+    .object({
+    generatedFrom: zod_1.z.literal('playcanvasProjectStorageModel').optional(),
+    sourceProjectChecksum: zod_1.z
+        .string()
+        .regex(/^[a-f0-9]{64}$/iu)
+        .optional(),
+    mmoomm: exports.mmoommRuntimeMetadataSchema.optional()
+})
+    .strip();
 const normalizePlayCanvasRuntimeManifestMetadata = (value) => {
-    const metadata = value && typeof value === 'object' && !Array.isArray(value) ? value : null;
-    if (!metadata)
+    const parsed = playCanvasRuntimeManifestMetadataSchema.safeParse(value);
+    if (!parsed.success)
         return undefined;
-    const normalized = { ...metadata };
-    const mmoomm = (0, exports.normalizeMmoommRuntimeMetadata)(metadata.mmoomm);
-    if (mmoomm) {
+    const normalized = {};
+    if (parsed.data.generatedFrom !== undefined)
+        normalized.generatedFrom = parsed.data.generatedFrom;
+    if (parsed.data.sourceProjectChecksum !== undefined)
+        normalized.sourceProjectChecksum = parsed.data.sourceProjectChecksum;
+    const mmoomm = parsed.data.mmoomm ? (0, exports.normalizeMmoommRuntimeMetadata)(parsed.data.mmoomm) : null;
+    if (mmoomm)
         normalized.mmoomm = mmoomm;
-    }
-    else {
-        delete normalized.mmoomm;
-    }
     return Object.keys(normalized).length > 0 ? normalized : undefined;
 };
 exports.normalizePlayCanvasRuntimeManifestMetadata = normalizePlayCanvasRuntimeManifestMetadata;

@@ -8,7 +8,11 @@ import {
   economyTradeRequestSchema,
   economyUuidV7Schema
 } from '../economy/economyRuntime'
-import { mmoommRuntimeMetadataSchema, normalizeMmoommRuntimeMetadata } from '../playcanvas/mmoommRuntimeMetadata'
+import {
+  mmoommRuntimeMetadataSchema,
+  normalizeMmoommRuntimeMetadata,
+  normalizePlayCanvasRuntimeManifestMetadata
+} from '../playcanvas/mmoommRuntimeMetadata'
 import {
   assertMmoommCompatibleHandshake,
   createMmoommSchemaClasses,
@@ -74,18 +78,181 @@ describe('MMOOMM product contracts', () => {
   })
 
   it('normalizes MMOOMM runtime metadata without leaking unknown fields', () => {
+    const secret = 'secret-like-token-123'
     const normalized = normalizeMmoommRuntimeMetadata({
-      scene: { controlledObjectId: 'ship', targetObjectId: 'station' },
-      unknown: true
+      scene: { controlledObjectId: 'ship', targetObjectId: 'station', privateData: secret },
+      provenance: { accessToken: secret },
+      unknown: { credential: secret }
     })
     expect(normalized).toEqual({
       scene: { controlledObjectId: 'ship', targetObjectId: 'station' }
     })
+    expect(JSON.stringify(normalized)).not.toContain(secret)
     expect(
       mmoommRuntimeMetadataSchema.safeParse({
         visualLab: { projectRole: 'other' }
       }).success
     ).toBe(false)
+  })
+
+  it('keeps only safe PlayCanvas runtime manifest metadata and canonical MMOOMM fields', () => {
+    const secret = 'secret-like-token-456'
+    const normalized = normalizePlayCanvasRuntimeManifestMetadata({
+      generatedFrom: 'playcanvasProjectStorageModel',
+      sourceProjectChecksum: 'a'.repeat(64),
+      privateKey: secret,
+      arbitrary: { authorization: secret },
+      provenance: { accessToken: secret },
+      mmoomm: {
+        provenance: { refreshToken: secret },
+        unknown: secret,
+        scene: {
+          controlledObjectId: 'ship',
+          targetObjectId: 'station',
+          privateData: { token: secret }
+        },
+        visualLab: {
+          version: 1,
+          projectRole: 'visual-linkup-lab',
+          variantCount: 1,
+          objectTypes: ['ship'],
+          variants: [
+            {
+              index: 1,
+              slug: 'default',
+              title: 'Default',
+              family: 'fighter',
+              fogDensity: 0,
+              coreOpacity: 1,
+              glowOpacity: 0.5,
+              shellScale: 1,
+              accessToken: secret
+            }
+          ],
+          sceneFog: { type: 'none', color: [0, 0, 0], density: 0, credential: secret },
+          accessToken: secret,
+          objects: [
+            {
+              id: 'ship-1',
+              name: 'Ship',
+              variant: 'default',
+              family: 'fighter',
+              objectType: 'ship',
+              primitive: 'box',
+              position: { x: 0, y: 0, z: 0 },
+              scale: { x: 1, y: 1, z: 1 },
+              coreOpacity: 1,
+              glowColor: { r: 0.2, g: 0.3, b: 0.4 },
+              glowOpacity: 0.5,
+              shellScale: 1,
+              privateData: { credential: secret },
+              material: {
+                core: { role: 'core', diffuse: [0.8, 0.8, 0.8], opacity: 1, blendType: 'normal', secret },
+                glow: {
+                  role: 'glow',
+                  diffuse: [0.1, 0.2, 0.3],
+                  opacity: 0.5,
+                  emissive: [0.1, 0.2, 0.3],
+                  emissiveIntensity: 2,
+                  blendType: 'additive',
+                  credential: secret
+                }
+              }
+            }
+          ]
+        }
+      }
+    })
+
+    expect(normalized).toEqual({
+      generatedFrom: 'playcanvasProjectStorageModel',
+      sourceProjectChecksum: 'a'.repeat(64),
+      mmoomm: {
+        scene: { controlledObjectId: 'ship', targetObjectId: 'station' },
+        visualLab: {
+          version: 1,
+          projectRole: 'visual-linkup-lab',
+          variantCount: 1,
+          objectTypes: ['ship'],
+          variants: [
+            {
+              index: 1,
+              slug: 'default',
+              title: 'Default',
+              family: 'fighter',
+              fogDensity: 0,
+              coreOpacity: 1,
+              glowOpacity: 0.5,
+              shellScale: 1
+            }
+          ],
+          sceneFog: { type: 'none', color: [0, 0, 0], density: 0 },
+          objects: [
+            {
+              id: 'ship-1',
+              name: 'Ship',
+              variant: 'default',
+              family: 'fighter',
+              objectType: 'ship',
+              primitive: 'box',
+              position: { x: 0, y: 0, z: 0 },
+              scale: { x: 1, y: 1, z: 1 },
+              coreOpacity: 1,
+              glowColor: { r: 0.2, g: 0.3, b: 0.4 },
+              glowOpacity: 0.5,
+              shellScale: 1,
+              material: {
+                core: { role: 'core', diffuse: [0.8, 0.8, 0.8], opacity: 1, blendType: 'normal' },
+                glow: {
+                  role: 'glow',
+                  diffuse: [0.1, 0.2, 0.3],
+                  opacity: 0.5,
+                  emissive: [0.1, 0.2, 0.3],
+                  emissiveIntensity: 2,
+                  blendType: 'additive'
+                }
+              }
+            }
+          ]
+        }
+      }
+    })
+    expect(JSON.stringify(normalized)).not.toContain(secret)
+  })
+
+  it('fails closed when known runtime metadata fields are malformed', () => {
+    expect(normalizePlayCanvasRuntimeManifestMetadata({ generatedFrom: 42 })).toBeUndefined()
+    expect(
+      normalizePlayCanvasRuntimeManifestMetadata({
+        generatedFrom: 'sk_live_secret_like_generated_from',
+        sourceProjectChecksum: 'a'.repeat(64)
+      })
+    ).toBeUndefined()
+    expect(normalizePlayCanvasRuntimeManifestMetadata({ sourceProjectChecksum: 'source-checksum' })).toBeUndefined()
+    expect(
+      normalizePlayCanvasRuntimeManifestMetadata({
+        generatedFrom: 'playcanvasProjectStorageModel',
+        mmoomm: { scene: { controlledObjectId: 42 } }
+      })
+    ).toBeUndefined()
+    expect(
+      normalizePlayCanvasRuntimeManifestMetadata({
+        mmoomm: { visualLab: { projectRole: 'other' } }
+      })
+    ).toBeUndefined()
+    expect(
+      normalizeMmoommRuntimeMetadata({
+        scene: {
+          objects: [
+            {
+              id: 'ship',
+              position: { x: 0, y: 0, z: 0, token: 'secret-like-token-789' },
+              scale: { x: 1, y: 1, z: 1 }
+            }
+          ]
+        }
+      })
+    ).toBeNull()
   })
 
   it('rejects incompatible protocol and schema handshakes before joining', () => {

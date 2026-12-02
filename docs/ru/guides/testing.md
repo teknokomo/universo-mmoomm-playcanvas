@@ -37,6 +37,8 @@ mmoomm-bundle-archive unpack --input /tmp/mmoomm-bundle.zip --out /tmp/mmoomm-ro
 
 Интеграция Platformo использует ревизию `62cc34c4315a8fc9283ce4dc67539a8daa1ffeb2`, свежую disposable тестовую БД и выделенный локальный Supabase minimal. Нужно доказать snapshot import, публикацию, runtime, economy/mining, persistence, двух пользователей, изоляцию, отказ в доступе и несовместимую версию.
 
+Для интеграционного плана Platformo вычисляет текущую Git-ревизию и fingerprint блокировки сборки Editor и передаёт их продуктовой CLI через `MMOOMM_HOST_PLATFORM_REVISION` и `MMOOMM_HOST_EDITOR_BUILD_LOCK_HASH`. CLI проверяет оба значения и записывает их в план. При отдельной генерации продукта используется документированный baseline-профиль; продуктовый репозиторий не закрепляет живой lockfile репозитория-хоста.
+
 ## Доказательства
 
 Каждый результат фиксирует команду, ревизии обоих репозиториев, окружение, exit code, ссылку на CI/evidence и явные пропуски. Скриншоты включают locale, theme, viewport, команду и происхождение.

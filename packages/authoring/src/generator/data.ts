@@ -59,8 +59,8 @@ export const localizedInput = (en: string, ru: string): MmoommLocalizedText => (
 export const MMOOMM_PLATFORM_COMPATIBILITY = {
   platformRevision: '62cc34c4315a8fc9283ce4dc67539a8daa1ffeb2',
   editor: 'v2.30.4',
-  // Approved Platformo lock: SHA-256 of the canonical path/hash array for the
-  // Platformo lockfile, Editor package manifest and vendored package manifest.
+  // Baseline profile. A Platformo host injects its current revision and lock
+  // fingerprint when preparing an integration plan.
   editorBuildLockHash: 'sha256:1af056fa36466c40b8e4dc97197cc51d3a888ebffd5c2c5f49b7c3db0667fd42',
   runtimeEngine: '2.21.4',
   colyseusProtocol: 1

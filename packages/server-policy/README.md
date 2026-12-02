@@ -1,6 +1,6 @@
 # @teknokomo/mmoomm-server-policy
 
-Authoritative MMOOMM economy, mining and per-room Colyseus policy. The room policy owns one ship seat per user, reconnect reservation semantics, lifecycle cleanup and validated intent ordering.
+Authoritative MMOOMM economy, mining and per-room Colyseus policy. The room policy owns one ship seat per user, reconnect reservation semantics, validated intent ordering, spawn selection, movement state transitions and Product collision choices. The trusted Platformo adapter supplies generic movement and geometry primitives.
 
 ## Commands
 

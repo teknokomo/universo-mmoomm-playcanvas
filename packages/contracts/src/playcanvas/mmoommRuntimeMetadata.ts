@@ -118,8 +118,7 @@ export type MmoommVisualLabScene = z.infer<typeof mmoommVisualLabSceneSchema>
 export const mmoommRuntimeMetadataSchema = z
   .object({
     scene: mmoommRuntimeSceneSchema.optional(),
-    visualLab: mmoommVisualLabSceneSchema.optional(),
-    provenance: z.record(z.string(), z.unknown()).optional()
+    visualLab: mmoommVisualLabSceneSchema.optional()
   })
   .strip()
 
@@ -131,19 +130,28 @@ export const normalizeMmoommRuntimeMetadata = (value: unknown): MmoommRuntimeMet
   const normalized: MmoommRuntimeMetadata = {}
   if (parsed.data.scene) normalized.scene = parsed.data.scene
   if (parsed.data.visualLab) normalized.visualLab = parsed.data.visualLab
-  if (parsed.data.provenance) normalized.provenance = parsed.data.provenance
   return Object.keys(normalized).length > 0 ? normalized : null
 }
 
+const playCanvasRuntimeManifestMetadataSchema = z
+  .object({
+    generatedFrom: z.literal('playcanvasProjectStorageModel').optional(),
+    sourceProjectChecksum: z
+      .string()
+      .regex(/^[a-f0-9]{64}$/iu)
+      .optional(),
+    mmoomm: mmoommRuntimeMetadataSchema.optional()
+  })
+  .strip()
+
 export const normalizePlayCanvasRuntimeManifestMetadata = (value: unknown): Record<string, unknown> | undefined => {
-  const metadata = value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null
-  if (!metadata) return undefined
-  const normalized: Record<string, unknown> = { ...metadata }
-  const mmoomm = normalizeMmoommRuntimeMetadata(metadata.mmoomm)
-  if (mmoomm) {
-    normalized.mmoomm = mmoomm
-  } else {
-    delete normalized.mmoomm
-  }
+  const parsed = playCanvasRuntimeManifestMetadataSchema.safeParse(value)
+  if (!parsed.success) return undefined
+
+  const normalized: Record<string, unknown> = {}
+  if (parsed.data.generatedFrom !== undefined) normalized.generatedFrom = parsed.data.generatedFrom
+  if (parsed.data.sourceProjectChecksum !== undefined) normalized.sourceProjectChecksum = parsed.data.sourceProjectChecksum
+  const mmoomm = parsed.data.mmoomm ? normalizeMmoommRuntimeMetadata(parsed.data.mmoomm) : null
+  if (mmoomm) normalized.mmoomm = mmoomm
   return Object.keys(normalized).length > 0 ? normalized : undefined
 }
