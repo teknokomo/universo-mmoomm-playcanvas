@@ -1,0 +1,46 @@
+{
+  "name": "@teknokomo/mmoomm-runtime",
+  "version": "0.1.0",
+  "type": "module",
+  "main": "./dist/cjs/index.js",
+  "module": "./dist/esm/index.js",
+  "types": "./dist/esm/index.d.ts",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/esm/index.d.ts",
+        "default": "./dist/esm/index.js"
+      },
+      "require": {
+        "types": "./dist/cjs/index.d.cts",
+        "default": "./dist/cjs/index.js"
+      }
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist"
+  ],
+  "sideEffects": false,
+  "scripts": {
+    "build": "node ../../scripts/build-package.mjs",
+    "test": "vitest run",
+    "lint": "eslint src",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "playcanvas": "2.21.4"
+  },
+  "peerDependencies": {
+    "@teknokomo/platformo-react-contracts": "0.1.0",
+    "@colyseus/sdk": "0.17.43"
+  },
+  "devDependencies": {
+    "@colyseus/sdk": "0.17.43",
+    "@teknokomo/platformo-react-contracts": "git+https://github.com/teknokomo/universo-platformo-react-contracts.git#791db3a1d0b0dd92630b983fa3e8fcfafd8a0e94",
+    "@teknokomo/mmoomm-contracts": "workspace:*",
+    "typescript": "^5.8.3",
+    "vitest": "^4.1.6"
+  },
+  "license": "Omsk Open License"
+}

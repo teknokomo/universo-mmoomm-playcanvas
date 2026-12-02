@@ -1,0 +1,98 @@
+import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
+import test from 'node:test'
+
+const manifestPath = new URL('../projects/mmoomm-authoring/manifest.json', import.meta.url)
+
+test('authoring declares the fixed-revision neutral extension SDK peer', async () => {
+  const manifest = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'))
+  assert.equal(manifest.peerDependencies['@teknokomo/platformo-react-contracts'], '0.1.0')
+  assert.equal(manifest.peerDependenciesMeta, undefined)
+  assert.equal(manifest.dependencies?.['@teknokomo/platformo-react-contracts'], undefined)
+  const root = JSON.parse(await readFile(new URL('../../../package.json', import.meta.url), 'utf8'))
+  assert.equal(root.peerDependencies['@teknokomo/platformo-react-contracts'], '0.1.0')
+  assert.equal(root.dependencies?.['@teknokomo/platformo-react-contracts'], undefined)
+  assert.equal(
+    root.devDependencies['@teknokomo/platformo-react-contracts'],
+    'git+https://github.com/teknokomo/universo-platformo-react-contracts.git#791db3a1d0b0dd92630b983fa3e8fcfafd8a0e94'
+  )
+  const workspace = await readFile(new URL('../../../pnpm-workspace.yaml', import.meta.url), 'utf8')
+  assert.doesNotMatch(workspace, /@universo-react\/extension-sdk/u)
+  assert.match(workspace, /autoInstallPeers: false/u)
+})
+
+test('authoring manifest contains the three canonical MMOOMM scripts', async () => {
+  const manifest = JSON.parse(await readFile(manifestPath, 'utf8'))
+  assert.equal(manifest.projectCodename, 'mmoomm_authoring')
+  assert.deepEqual(manifest.scripts.map((entry) => entry.file).sort(), [
+    'scripts/flight-control.mjs',
+    'scripts/follow-camera.mjs',
+    'scripts/remote-ships.mjs'
+  ])
+  assert.equal(manifest.libraries[0]?.file, 'scripts/libraries/flight-math.ts')
+})
+
+test('both project manifests hash their canonical scene and source files', async () => {
+  for (const directory of ['mmoomm-authoring', 'visual-linkup-lab']) {
+    const projectRoot = new URL(`../projects/${directory}/`, import.meta.url)
+    const manifest = JSON.parse(await readFile(new URL('manifest.json', projectRoot), 'utf8'))
+    assert.equal(manifest.scenes.length, 1)
+    for (const collection of ['scenes', 'scripts', 'libraries']) {
+      for (const entry of manifest[collection]) {
+        const bytes = await readFile(new URL(entry.file, projectRoot))
+        assert.equal(createHash('sha256').update(bytes).digest('hex'), entry.sha256, `${directory}/${entry.file}`)
+      }
+    }
+  }
+})
+
+test('canonical scenes preserve native bindings and Visual Linkup Lab geometry without scripts', async () => {
+  const authoring = JSON.parse(await readFile(new URL('../projects/mmoomm-authoring/scenes/main-scene.json', import.meta.url), 'utf8'))
+  const ship = authoring.entities.find((entity) => entity.name === 'MMOOMM Ship')
+  const camera = authoring.entities.find((entity) => entity.name === 'MMOOMM Follow Camera')
+  assert.deepEqual(ship.components.script.order, ['flightControl', 'remoteShips'])
+  assert.deepEqual(camera.components.script.order, ['followCamera'])
+  assert.equal(ship.components.script.scripts.flightControl.attributes.controlledEntityId, 'mmoomm-ship')
+  assert.equal(ship.components.script.enabled, true)
+  assert.equal(ship.components.script.scripts.flightControl.enabled, true)
+
+  const visual = JSON.parse(await readFile(new URL('../projects/visual-linkup-lab/scenes/main-scene.json', import.meta.url), 'utf8'))
+  assert.equal(visual.entities.length, 148)
+  assert.equal(visual.assets.length, 144)
+  assert.equal(visual.metadata.mmoomm.visualLab.variantCount, 16)
+  assert.equal(
+    visual.entities.every((entity) => !('script' in entity.components)),
+    true
+  )
+})
+
+test('fixed-tick flight room options identify the MMOOMM product adapter', async () => {
+  const flight = await readFile(new URL('../modules/fixed-tick-flight-runtime.ts', import.meta.url), 'utf8')
+  const executable = flight.replace(/^import .*$/mu, '').replace(/@AtServer\(\)/gu, '')
+  const previousExtensionModule = globalThis.ExtensionModule
+  globalThis.ExtensionModule = class {}
+  try {
+    const module = await import(`data:text/javascript;base64,${Buffer.from(executable).toString('base64')}`)
+    const runtime = new module.default()
+    runtime.ctx = { records: { list: async () => [] } }
+    const options = await runtime.createRealtimeRoomOptions({ scene: { objects: [] } })
+    assert.deepEqual(options.product, { productId: 'universo-mmoomm', productVersion: '0.1.0' })
+    assert.equal(options.cruiseSpeed, 36)
+  } finally {
+    if (previousExtensionModule === undefined) delete globalThis.ExtensionModule
+    else globalThis.ExtensionModule = previousExtensionModule
+  }
+})
+
+test('generator data references module source files without duplicating their source text', async () => {
+  const data = await readFile(new URL('../src/generator/data.ts', import.meta.url), 'utf8')
+  const flight = await readFile(new URL('../modules/fixed-tick-flight-runtime.ts', import.meta.url), 'utf8')
+  const economy = await readFile(new URL('../modules/mmoomm-economy-posting-module.ts', import.meta.url), 'utf8')
+  assert.match(flight, /createRealtimeRoomOptions/u)
+  assert.match(economy, /buildEconomyMovements/u)
+  assert.equal(data.includes('createRealtimeRoomOptions'), false)
+  assert.equal(data.includes('buildEconomyMovements'), false)
+  assert.match(data, /packages\/authoring\/modules\/fixed-tick-flight-runtime\.ts/u)
+  assert.match(data, /packages\/authoring\/modules\/mmoomm-economy-posting-module\.ts/u)
+})

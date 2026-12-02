@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 1,
+  "projectCodename": "mmoomm_authoring",
+  "name": {
+    "en": "MMOOMM Authoring",
+    "ru": "MMOOMM Authoring"
+  },
+  "settings": {
+    "playCanvasEditorRealtime": {}
+  },
+  "scenes": [
+    {
+      "codename": "main-scene",
+      "name": {
+        "en": "Main Scene",
+        "ru": "Главная сцена"
+      },
+      "file": "scenes/main-scene.json",
+      "sha256": "2c2d244b8b6c1d0718f280b3a66e0f0c30543ac116249421d5b2f5f2e1dcc243"
+    }
+  ],
+  "scripts": [
+    {
+      "assetId": "flight-control",
+      "file": "scripts/flight-control.mjs",
+      "scriptName": "flightControl",
+      "sha256": "b2af935c8fd1d7330e9db47a2a87d652b89001d2b753b8e8fe7d2b0eca650ca7"
+    },
+    {
+      "assetId": "follow-camera",
+      "file": "scripts/follow-camera.mjs",
+      "scriptName": "followCamera",
+      "sha256": "cc67f9096265d68d6427b0a5e8f3e6f867a6f7560f91febd6d34eb1018d5126f"
+    },
+    {
+      "assetId": "remote-ships",
+      "file": "scripts/remote-ships.mjs",
+      "scriptName": "remoteShips",
+      "sha256": "aaa9b02b8815e8ecad43c10e6f1acaeac20e13fbc272b064173c5f98c53680b3"
+    }
+  ],
+  "libraries": [
+    {
+      "sourcefileId": "flight-math",
+      "file": "scripts/libraries/flight-math.ts",
+      "sha256": "470f7b0ca598b8923c694bc2abadc83b719234b1d7e94cb510d0eb91757ff8a9"
+    }
+  ]
+}

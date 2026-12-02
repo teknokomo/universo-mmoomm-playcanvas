@@ -1,0 +1,14 @@
+node_modules/
+build/
+coverage/
+.turbo/
+.ontoindex/
+.artifacts/
+playwright-report/
+test-results/
+*.tsbuildinfo
+*.log
+.env
+.env.*
+!.env.example
+.DS_Store

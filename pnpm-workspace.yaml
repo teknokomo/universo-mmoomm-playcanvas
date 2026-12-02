@@ -1,0 +1,29 @@
+packages:
+  - 'packages/*'
+  - 'apps/*'
+
+autoInstallPeers: false
+strictPeerDependencies: true
+
+allowBuilds:
+  '@swc/core': true
+  esbuild: true
+  msgpackr-extract: false
+  sass-embedded: true
+
+catalog:
+  typescript: ^5.8.3
+  vitest: ^4.1.6
+  zod: 4.6.7
+  playcanvas: 2.21.4
+  '@colyseus/core': 0.17.50
+  '@colyseus/sdk': 0.17.43
+  '@colyseus/schema': 4.0.31
+  '@colyseus/ws-transport': 0.17.13
+
+overrides:
+  zod: 4.6.7
+  '@colyseus/schema': 4.0.31
+  cross-spawn@>=7.0.0 <7.1.0: ^7.1.0
+  minimatch@>=7.0.0 <11.0.1: ^11.0.1
+  minimatch@>=7.4.0 <=11.0.7: ^11.0.8

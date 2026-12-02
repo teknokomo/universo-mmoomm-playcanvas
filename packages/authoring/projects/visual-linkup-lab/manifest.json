@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "projectCodename": "mmoomm_visual_linkup_lab",
+  "name": {
+    "en": "MMOOMM Visual Linkup Lab",
+    "ru": "MMOOMM Visual Linkup Lab"
+  },
+  "settings": {
+    "playCanvasEditorRealtime": {}
+  },
+  "scenes": [
+    {
+      "codename": "main-scene",
+      "name": {
+        "en": "Main Scene",
+        "ru": "Главная сцена"
+      },
+      "file": "scenes/main-scene.json",
+      "sha256": "66f3cf3f05c1d7450f91b4f50eda52e3e1b1807e0c42dbc724bbf077659327b7"
+    }
+  ],
+  "scripts": [],
+  "libraries": []
+}

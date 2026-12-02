@@ -1,0 +1,12 @@
+node_modules/
+dist/
+build/
+coverage/
+.turbo/
+.ontoindex/
+.artifacts/
+.claude/
+AGENTS.md
+CLAUDE.md
+pnpm-lock.yaml
+sbom.cdx.json

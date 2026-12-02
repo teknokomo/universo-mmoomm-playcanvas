@@ -1,0 +1,46 @@
+{
+  "name": "@teknokomo/mmoomm-server-policy",
+  "version": "0.1.0",
+  "type": "module",
+  "main": "./dist/cjs/index.js",
+  "module": "./dist/esm/index.js",
+  "types": "./dist/esm/index.d.ts",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/esm/index.d.ts",
+        "default": "./dist/esm/index.js"
+      },
+      "require": {
+        "types": "./dist/cjs/index.d.cts",
+        "default": "./dist/cjs/index.js"
+      }
+    },
+    "./mining": {
+      "import": {
+        "types": "./dist/esm/mining/index.d.ts",
+        "default": "./dist/esm/mining/index.js"
+      },
+      "require": {
+        "types": "./dist/cjs/mining/index.d.cts",
+        "default": "./dist/cjs/mining/index.js"
+      }
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist"
+  ],
+  "sideEffects": false,
+  "scripts": {
+    "build": "node ../../scripts/build-package.mjs",
+    "test": "vitest run",
+    "lint": "eslint src",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "devDependencies": {
+    "typescript": "^5.8.3",
+    "vitest": "^4.1.6"
+  },
+  "license": "Omsk Open License"
+}

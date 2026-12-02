@@ -1,0 +1,62 @@
+<!-- ontoindex:start -->
+
+# OntoIndex — Code Intelligence
+
+This project is indexed by OntoIndex as **universo-mmoomm-playcanvas**. Use the OntoIndex MCP tools to understand code, assess impact, and navigate safely.
+
+> Always query OntoIndex first. Repo queries refresh stale indexes in the background; dirty edits use the automatic overlay. Use stale/refreshing results with freshness labels; verify edited or new code from source. Never fall back to grep-only because the index is stale. Manual `ontoindex analyze` is only for immediate refresh with no active job. Sub-agents never start reindex jobs; refresh-on-query covers them.
+
+## Always Do
+
+Use OntoIndex in this order:
+
+1. **Explore/search** — MCP `search({action: "semantic", repo: "universo-mmoomm-playcanvas", query: "concept"})` to find execution flows instead of grepping.
+2. **Inspect context** — MCP `inspect({action: "context", repo: "universo-mmoomm-playcanvas", target: "symbolName"})` for a symbol's callers, callees, and execution flows.
+3. **Impact before edits** — MCP `impact({action: "symbol", repo: "universo-mmoomm-playcanvas", target: "symbolName", direction: "upstream"})` or CLI `ontoindex impact --repo universo-mmoomm-playcanvas <symbol>`; report the blast radius and MUST warn on HIGH or CRITICAL risk before editing.
+4. **Verify scope before commit** — MCP `audit({action: "verify_diff", repo: "universo-mmoomm-playcanvas", scope: "all"})` or CLI `ontoindex detect-changes --repo universo-mmoomm-playcanvas` to confirm only expected symbols and execution flows changed.
+
+## Never Do
+
+- NEVER edit a function, class, or method without first running MCP `impact` or CLI `ontoindex impact` on it.
+- NEVER ignore HIGH or CRITICAL risk warnings from impact analysis.
+- NEVER rename symbols with find-and-replace — use MCP `refactor({action: "rename", ...})` which understands the call graph.
+- NEVER commit changes without step 4 verification.
+
+## Resources
+
+| Resource                                                     | Use for                                  |
+| ------------------------------------------------------------ | ---------------------------------------- |
+| `ontoindex://repo/universo-mmoomm-playcanvas/context`        | Codebase overview, check index freshness |
+| `ontoindex://repo/universo-mmoomm-playcanvas/clusters`       | All functional areas                     |
+| `ontoindex://repo/universo-mmoomm-playcanvas/processes`      | All execution flows                      |
+| `ontoindex://repo/universo-mmoomm-playcanvas/process/{name}` | Step-by-step execution trace             |
+
+## CLI
+
+| Task                                         | Read this skill file                                          |
+| -------------------------------------------- | ------------------------------------------------------------- |
+| Start here, any task                         | `.claude/skills/ontoindex/ontoindex-navigation/SKILL.md`      |
+| Understand architecture / "How does X work?" | `.claude/skills/ontoindex/ontoindex-exploring/SKILL.md`       |
+| Blast radius / "What breaks if I change X?"  | `.claude/skills/ontoindex/ontoindex-impact-analysis/SKILL.md` |
+| Trace bugs / "Why is X failing?"             | `.claude/skills/ontoindex/ontoindex-debugging/SKILL.md`       |
+| Rename / extract / split / refactor          | `.claude/skills/ontoindex/ontoindex-refactoring/SKILL.md`     |
+| Tools, resources, schema reference           | `.claude/skills/ontoindex/ontoindex-guide/SKILL.md`           |
+| Index, status, clean, wiki CLI commands      | `.claude/skills/ontoindex/ontoindex-cli/SKILL.md`             |
+
+<!-- ontoindex:end -->
+
+## Repository Scope
+
+This repository is the canonical home for Universo MMOOMM PlayCanvas product authoring sources, runtime code, product contracts, server policy, tests and product documentation. Platformo remains the backend/application host.
+
+## Rules
+
+- Repository sources are canonical; PlayCanvas Editor storage is a working editing area. Never silently overwrite uncommitted Editor changes.
+- Do not use `pnpm dev`. Browser E2E uses the Platformo Playwright wrapper and dedicated local Supabase minimal profile.
+- Preserve the limited stage-1 Editor profile and existing working asset-metadata operations. Unsupported resources fail closed.
+- Keep product runtime free of Platformo backend, Editor, PCUI, Observer and authoring internals.
+- Reuse Platformo-neutral contracts from `teknokomo/universo-platformo-react-contracts` at a fixed Git revision; do not use registry publication in this stage.
+- Use TypeScript/TSX, 2-space indentation, English comments, UUID v7 for new persisted Platformo identifiers, and immediate EN/RU localization.
+- Do not create a parallel MUI shell; `apps-template-mui` owns canonical UI primitives.
+- Do not push, publish, relicense, rewrite history or delete existing remote content without explicit owner approval.
+- Run focused tests, lint, build and Prettier. Integration evidence must include real Platformo load/publish/run, Editor round-trip, conflicts, reconnect and two-user isolation.
