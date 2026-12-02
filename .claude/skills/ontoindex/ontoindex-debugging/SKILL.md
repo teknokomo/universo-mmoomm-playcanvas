@@ -1,6 +1,6 @@
 ---
 name: ontoindex-debugging
-description: "Diagnose failing behavior, trace errors, and locate the source of a reproducible bug."
+description: 'Diagnose failing behavior, trace errors, and locate the source of a reproducible bug.'
 ---
 
 Read ontoindex-navigation first (freshness labels and query failure guidance).

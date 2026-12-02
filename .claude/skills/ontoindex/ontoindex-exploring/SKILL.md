@@ -1,6 +1,6 @@
 ---
 name: ontoindex-exploring
-description: "Understand architecture, find code, and trace callers or execution flows in an unfamiliar repository."
+description: 'Understand architecture, find code, and trace callers or execution flows in an unfamiliar repository.'
 ---
 
 Read ontoindex-navigation first (freshness labels and query failure guidance).

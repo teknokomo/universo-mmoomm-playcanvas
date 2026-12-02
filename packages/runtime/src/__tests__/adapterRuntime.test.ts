@@ -150,11 +150,7 @@ describe('product PlayCanvas host adapters', () => {
     const start = vi.fn()
     Object.assign(app, { start })
     const canvas = createCanvas()
-    const adapter = createMmoommVisualLabAdapter({
-      ...baseRuntimeOptions,
-      visualLabScene,
-      requiresRuntimeModule: true
-    })
+    const adapter = createMmoommVisualLabAdapter({ visualLabScene, requiresRuntimeModule: true })
     const mount = adapter.mount({ app, canvas, container: {} as HTMLDivElement })
 
     expect(start).not.toHaveBeenCalled()

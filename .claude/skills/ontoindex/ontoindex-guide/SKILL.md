@@ -1,6 +1,6 @@
 ---
 name: ontoindex-guide
-description: "Consult for OntoIndex tool families, resource URIs, graph schema, and bounded Cypher reference."
+description: 'Consult for OntoIndex tool families, resource URIs, graph schema, and bounded Cypher reference.'
 ---
 
 # OntoIndex Reference
@@ -10,12 +10,12 @@ Pass `repo: '<repo>'` in every tool call.
 
 | Family              | Tools and actions                                                                                                                                                                                    |
 | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Discovery           | `discover`: repos, routes, tools, packs, groups, sync, help, tool_contract; `manage({action: "diagnose", ...})`                                                                                      |
+| Discovery           | `discover`: repos, routes, tools, packs, groups, sync, help, tool_contract; `manage({action: "diagnose", ...})`                                                                                         |
 | Retrieval           | `search`: semantic, cypher, repomap; `inspect({action: "explore", ...})`, `inspect({action: "module", ...})`                                                                                         |
 | Context             | `inspect`: context, evidence, shape, ipc; `inspect({action: "related", ...})`                                                                                                                        |
 | Edit safety         | `impact`: symbol, batch, route, diff; `audit({action: "safe_edit_check", ...})`, `audit({action: "can_delete", ...})`                                                                                |
 | Verification        | `audit({action: "verify_diff", ...})`, `audit({action: "review_diff", ...})`, `impact({action: "diff_impact", ...})`, `audit({action: "test_gap", ...})`, `audit({action: "pre_commit_audit", ...})` |
-| Index lifecycle     | `manage({action: "ensure_fresh", ...})`, `manage({action: "analyze_job", jobId, job_action: "status", ...})` (coordinate refresh through navigation)                                                 |
+| Index lifecycle     | `manage({action: "ensure_fresh", ...})`, `manage({action: "analyze_job", jobId, job_action: "status", ...})` (coordinate refresh through navigation)                                                     |
 | Audits/docs         | `audit`, `docs`                                                                                                                                                                                      |
 | Session/refactoring | `manage`; `refactor`: rename (preview only), replace, sandbox                                                                                                                                        |
 
@@ -30,8 +30,8 @@ Use a bounded query (LIMIT must be at most 5000):
 
 ```javascript
 search({
-  repo: "<repo>",
-  action: "cypher",
+  repo: '<repo>',
+  action: 'cypher',
   query:
     "MATCH (caller)-[:CodeRelation {type: 'CALLS'}]->(f:Function {name: '<symbol>'}) RETURN caller.name, caller.filePath LIMIT 20",
 });

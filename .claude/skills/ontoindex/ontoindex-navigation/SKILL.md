@@ -1,6 +1,6 @@
 ---
 name: ontoindex-navigation
-description: "Read first for every repository code task to select OntoIndex evidence and handle index freshness."
+description: 'Read first for every repository code task to select OntoIndex evidence and handle index freshness.'
 ---
 
 # OntoIndex Navigation

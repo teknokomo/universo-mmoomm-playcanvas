@@ -1,6 +1,6 @@
 ---
 name: ontoindex-cli
-description: "Use when the user needs to operate the OntoIndex CLI to index, inspect, clean, or document a repository."
+description: 'Use when the user needs to operate the OntoIndex CLI to index, inspect, clean, or document a repository.'
 ---
 
 Read ontoindex-navigation first.

@@ -29,7 +29,12 @@ import {
   isMmoommRealtimeMovementEnabled as isRealtimeMovementEnabled
 } from '../realtime/contract.js'
 import type { MmoommControlCanvas as PlayCanvasControlCanvas } from '../mining/contract.js'
-import type { MmoommPlayCanvasAdapter, MmoommPlayCanvasRuntimeOptions, MmoommVector3 as Vector3Like } from './contract.js'
+import type {
+  MmoommPlayCanvasAdapter,
+  MmoommPlayCanvasRuntimeOptions,
+  MmoommVector3 as Vector3Like,
+  MmoommVisualLabAdapterOptions
+} from './contract.js'
 import type { MmoommRealtimeStatus as RealtimeStatus } from '../realtime/contract.js'
 
 export const createMmoommPlayCanvasAdapter = (options: MmoommPlayCanvasRuntimeOptions): MmoommPlayCanvasAdapter => ({
@@ -385,7 +390,7 @@ export const createMmoommPlayCanvasAdapter = (options: MmoommPlayCanvasRuntimeOp
   }
 })
 
-export const createMmoommVisualLabAdapter = (options: MmoommPlayCanvasRuntimeOptions): MmoommPlayCanvasAdapter => ({
+export const createMmoommVisualLabAdapter = (options: MmoommVisualLabAdapterOptions): MmoommPlayCanvasAdapter => ({
   contractVersion: PLAYCANVAS_HOST_CONTRACT_VERSION,
   mount(context) {
     if (!options.visualLabScene) throw new Error('Visual Linkup Lab scene is missing')
