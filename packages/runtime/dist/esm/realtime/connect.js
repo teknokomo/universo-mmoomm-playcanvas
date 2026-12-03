@@ -3,6 +3,7 @@ import { isFiniteMmoommVector3 } from './contract.js';
 export const connectMmoommRealtime = (options) => {
     const { applicationId, apiBaseUrl, runtimeAccessMode, widgetId, currentWorkspaceId, objectCollectionId, moduleCodename, canvas, canControlScene, controlledObjectId, entities, isDisposed, resolveFlightControl, resolveRemoteShips, localShipIdRef, intentSeqRef, predictionQueueRef, authoritativeUpdateCountRef, onRealtimeStatus, onParticipantSummary, onLocalShipAssigned } = options;
     let disposed = false;
+    const isInactive = () => disposed || isDisposed();
     let room = null;
     let readyResolved = false;
     let resolveReady = () => undefined;
@@ -83,7 +84,7 @@ export const connectMmoommRealtime = (options) => {
         }
     };
     const updateRealtimeStatus = (status) => {
-        if (disposed || isDisposed())
+        if (isInactive())
             return;
         lastRealtimeStatus = status;
         onRealtimeStatus?.(status);
@@ -112,7 +113,7 @@ export const connectMmoommRealtime = (options) => {
         return isReconnect ? 'failed_reconnect' : 'disconnected';
     };
     const connectRealtime = async () => {
-        if (disposed || isDisposed()) {
+        if (isInactive()) {
             settleReady();
             return;
         }
@@ -124,12 +125,12 @@ export const connectMmoommRealtime = (options) => {
         updateRealtimeStatus('connecting');
         try {
             const csrfToken = await resolveCsrfToken(apiBaseUrl);
-            if (disposed || isDisposed()) {
+            if (isInactive()) {
                 settleReady();
                 return;
             }
             const { Client } = await import('@colyseus/sdk');
-            if (disposed || isDisposed()) {
+            if (isInactive()) {
                 settleReady();
                 return;
             }
@@ -144,7 +145,7 @@ export const connectMmoommRealtime = (options) => {
                 objectCollectionId,
                 moduleCodename: moduleCodename ?? undefined
             });
-            if (disposed || isDisposed()) {
+            if (isInactive()) {
                 await joinedRoom.leave(true);
                 settleReady();
                 return;
@@ -156,7 +157,7 @@ export const connectMmoommRealtime = (options) => {
             joinedRoom.reconnection.maxDelay = 2000;
             room = joinedRoom;
             const updateAuthoritativeState = (state) => {
-                if (disposed || isDisposed())
+                if (isInactive())
                     return;
                 const shipEntries = readShipEntries(state);
                 const localShip = localShipIdRef.current
@@ -250,7 +251,7 @@ export const connectMmoommRealtime = (options) => {
                 }
             };
             joinedRoom.onMessage?.('local_ship_assigned', (payload) => {
-                if (disposed || isDisposed())
+                if (isInactive())
                     return;
                 const shipId = payload?.shipId;
                 if (typeof shipId === 'string' && shipId.trim()) {
@@ -271,20 +272,20 @@ export const connectMmoommRealtime = (options) => {
             updateAuthoritativeState(joinedRoom.state);
             joinedRoom.onStateChange(updateAuthoritativeState);
             joinedRoom.onDrop?.(() => {
-                if (!disposed && !isDisposed()) {
+                if (!isInactive()) {
                     updateRealtimeStatus('reconnecting');
                     clearRealtimeTimers();
                 }
             });
             joinedRoom.onReconnect?.(() => {
-                if (disposed || isDisposed()) {
+                if (isInactive()) {
                     return;
                 }
                 updateRealtimeStatus('restored');
                 canvas.dataset.reconnectRestored = 'true';
                 clearRealtimeTimers();
                 restoredTimer = window.setTimeout(() => {
-                    if (!disposed && !isDisposed()) {
+                    if (!isInactive()) {
                         updateRealtimeStatus('connected');
                     }
                     restoredTimer = null;
@@ -293,7 +294,7 @@ export const connectMmoommRealtime = (options) => {
                 updateAuthoritativeState(joinedRoom.state);
             });
             joinedRoom.onLeave((code) => {
-                if (disposed || isDisposed()) {
+                if (isInactive()) {
                     return;
                 }
                 room = null;
@@ -310,7 +311,7 @@ export const connectMmoommRealtime = (options) => {
         }
         catch (cause) {
             room = null;
-            if (disposed || isDisposed()) {
+            if (isInactive()) {
                 settleReady();
                 return;
             }

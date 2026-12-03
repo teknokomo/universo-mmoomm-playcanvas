@@ -198,6 +198,7 @@ describe('connectMmoommRealtime', () => {
 
     await vi.waitFor(() => expect(joinOrCreateMock).toHaveBeenCalledOnce())
     connection.dispose()
+    await connection.ready
     deferredRoom.resolve(room)
     await flushMicrotasks()
 
@@ -206,6 +207,42 @@ describe('connectMmoommRealtime', () => {
     expect(room.onStateChange).not.toHaveBeenCalled()
     expect(callbacks.localShipAssigned).toBeUndefined()
     expect(connection.getRoom()).toBeNull()
+  })
+
+  it('ignores a successful CSRF response that arrives after disposal', async () => {
+    const deferredResponse = createDeferred<{ ok: boolean; json: () => Promise<{ csrfToken: string }> }>()
+    const fetchMock = vi.fn(() => deferredResponse.promise)
+    vi.stubGlobal('fetch', fetchMock)
+    const { options, statuses, assigned } = createOptions()
+    const connection = connectMmoommRealtime(options)
+
+    expect(fetchMock).toHaveBeenCalledOnce()
+    connection.dispose()
+    deferredResponse.resolve({ ok: true, json: async () => ({ csrfToken: 'late-token' }) })
+    await flushMicrotasks()
+
+    expect(clientConstructorMock).not.toHaveBeenCalled()
+    expect(joinOrCreateMock).not.toHaveBeenCalled()
+    expect(statuses).toEqual(['connecting'])
+    expect(assigned).toEqual([false])
+  })
+
+  it('does not report a late CSRF failure after disposal', async () => {
+    const deferredResponse = createDeferred<{ ok: boolean; status: number }>()
+    const fetchMock = vi.fn(() => deferredResponse.promise)
+    vi.stubGlobal('fetch', fetchMock)
+    const { options, statuses, assigned } = createOptions()
+    const connection = connectMmoommRealtime(options)
+
+    expect(fetchMock).toHaveBeenCalledOnce()
+    connection.dispose()
+    deferredResponse.resolve({ ok: false, status: 403 })
+    await flushMicrotasks()
+
+    expect(clientConstructorMock).not.toHaveBeenCalled()
+    expect(joinOrCreateMock).not.toHaveBeenCalled()
+    expect(statuses).toEqual(['connecting'])
+    expect(assigned).toEqual([false])
   })
 
   it('ignores registered room events after disposal', async () => {
