@@ -148,6 +148,10 @@ const connectMmoommRealtime = (options) => {
         return isReconnect ? 'failed_reconnect' : 'disconnected';
     };
     const connectRealtime = async () => {
+        if (disposed || isDisposed()) {
+            settleReady();
+            return;
+        }
         if (!applicationId) {
             updateRealtimeStatus('unavailable');
             settleReady();
@@ -161,6 +165,10 @@ const connectMmoommRealtime = (options) => {
                 return;
             }
             const { Client } = await Promise.resolve().then(() => __importStar(require('@colyseus/sdk')));
+            if (disposed || isDisposed()) {
+                settleReady();
+                return;
+            }
             const client = new Client(resolveRealtimeEndpoint(apiBaseUrl), {
                 headers: { 'X-CSRF-Token': csrfToken }
             });
@@ -172,7 +180,7 @@ const connectMmoommRealtime = (options) => {
                 objectCollectionId,
                 moduleCodename: moduleCodename ?? undefined
             });
-            if (isDisposed()) {
+            if (disposed || isDisposed()) {
                 await joinedRoom.leave(true);
                 settleReady();
                 return;
@@ -278,6 +286,8 @@ const connectMmoommRealtime = (options) => {
                 }
             };
             joinedRoom.onMessage?.('local_ship_assigned', (payload) => {
+                if (disposed || isDisposed())
+                    return;
                 const shipId = payload?.shipId;
                 if (typeof shipId === 'string' && shipId.trim()) {
                     localShipIdRef.current = shipId;
@@ -297,20 +307,20 @@ const connectMmoommRealtime = (options) => {
             updateAuthoritativeState(joinedRoom.state);
             joinedRoom.onStateChange(updateAuthoritativeState);
             joinedRoom.onDrop?.(() => {
-                if (!isDisposed()) {
+                if (!disposed && !isDisposed()) {
                     updateRealtimeStatus('reconnecting');
                     clearRealtimeTimers();
                 }
             });
             joinedRoom.onReconnect?.(() => {
-                if (isDisposed()) {
+                if (disposed || isDisposed()) {
                     return;
                 }
                 updateRealtimeStatus('restored');
                 canvas.dataset.reconnectRestored = 'true';
                 clearRealtimeTimers();
                 restoredTimer = window.setTimeout(() => {
-                    if (!isDisposed()) {
+                    if (!disposed && !isDisposed()) {
                         updateRealtimeStatus('connected');
                     }
                     restoredTimer = null;
@@ -319,7 +329,7 @@ const connectMmoommRealtime = (options) => {
                 updateAuthoritativeState(joinedRoom.state);
             });
             joinedRoom.onLeave((code) => {
-                if (isDisposed()) {
+                if (disposed || isDisposed()) {
                     return;
                 }
                 room = null;
@@ -336,6 +346,10 @@ const connectMmoommRealtime = (options) => {
         }
         catch (cause) {
             room = null;
+            if (disposed || isDisposed()) {
+                settleReady();
+                return;
+            }
             resolveFlightControl()?.clearAuthoritativeState();
             onLocalShipAssigned?.(false);
             updateRealtimeStatus(resolveRealtimeFailureStatus(cause, false));

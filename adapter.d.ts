@@ -6,7 +6,7 @@ import type {
   PlayCanvasRuntimeRoomIdentityResolver
 } from './packages/server-policy/dist/esm/roomPolicy'
 
-export interface ProductRuntimeAdapterContext extends PlayCanvasRuntimeRoomContext {}
+export type ProductRuntimeAdapterContext = PlayCanvasRuntimeRoomContext
 
 /** Creates the exact-version Schema and authoritative MMOOMM room-policy adapter. */
 export function createProductRuntimeAdapter(): {
