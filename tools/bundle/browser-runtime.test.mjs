@@ -16,6 +16,72 @@ const sha256 = (input) => createHash('sha256').update(input).digest('hex')
 const browserArtifactText = await readFile(browserArtifactPath, 'utf8')
 const browserAdapterModule = await import(pathToFileURL(browserArtifactPath).href)
 
+const createHostRuntimeFixture = () => {
+  class Color {
+    constructor(r = 0, g = 0, b = 0) {
+      Object.assign(this, { r, g, b })
+    }
+  }
+  class Entity {
+    constructor(name) {
+      this.name = name
+      this.position = { x: 0, y: 0, z: 0 }
+      this.enabled = true
+    }
+    addComponent() {}
+    setEulerAngles() {}
+    setPosition(x, y, z) {
+      Object.assign(this.position, { x, y, z })
+    }
+    setLocalPosition(x, y, z) {
+      this.setPosition(x, y, z)
+    }
+    setLocalScale() {}
+    getPosition() {
+      return this.position
+    }
+    lookAt() {}
+    destroy() {}
+  }
+  class StandardMaterial {
+    update() {}
+    destroy() {}
+  }
+
+  const engine = {
+    BLEND_ADDITIVE: 1,
+    BLEND_NORMAL: 2,
+    Color,
+    Entity,
+    StandardMaterial,
+    Vec3: class Vec3 {},
+    Mesh: { fromGeometry() {} },
+    MeshInstance: class MeshInstance {},
+    SphereGeometry: class SphereGeometry {}
+  }
+  const canvas = {
+    width: 640,
+    height: 480,
+    dataset: {},
+    style: {},
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 640, height: 480 }),
+    addEventListener() {},
+    removeEventListener() {},
+    dispatchEvent() {}
+  }
+  const app = {
+    scene: { ambientLight: null, fog: { type: 'none', color: null, density: 0 } },
+    root: {
+      children: [],
+      addChild(entity) {
+        this.children.push(entity)
+      }
+    }
+  }
+
+  return { app, canvas, engine, Entity }
+}
+
 test('browser artifact is a single ESM bundle without forbidden runtime imports', () => {
   assert.doesNotMatch(
     browserArtifactText,
@@ -65,64 +131,7 @@ test('browser adapter exposes metadata normalization and a host contract factory
 })
 
 test('browser host adapter consumes the engine namespace supplied by the host', async () => {
-  class Color {
-    constructor(r = 0, g = 0, b = 0) {
-      Object.assign(this, { r, g, b })
-    }
-  }
-  class Entity {
-    constructor(name) {
-      this.name = name
-      this.position = { x: 0, y: 0, z: 0 }
-    }
-    addComponent() {}
-    setEulerAngles() {}
-    setPosition(x, y, z) {
-      Object.assign(this.position, { x, y, z })
-    }
-    setLocalPosition(x, y, z) {
-      this.setPosition(x, y, z)
-    }
-    setLocalScale() {}
-    getPosition() {
-      return this.position
-    }
-  }
-  class StandardMaterial {
-    update() {}
-    destroy() {}
-  }
-
-  const engine = {
-    BLEND_ADDITIVE: 1,
-    BLEND_NORMAL: 2,
-    Color,
-    Entity,
-    StandardMaterial,
-    Vec3: class Vec3 {},
-    Mesh: { fromGeometry() {} },
-    MeshInstance: class MeshInstance {},
-    SphereGeometry: class SphereGeometry {}
-  }
-  const canvas = {
-    width: 640,
-    height: 480,
-    dataset: {},
-    style: {},
-    getBoundingClientRect: () => ({ left: 0, top: 0, width: 640, height: 480 }),
-    addEventListener() {},
-    removeEventListener() {},
-    dispatchEvent() {}
-  }
-  const app = {
-    scene: { ambientLight: null, fog: { type: 'none', color: null, density: 0 } },
-    root: {
-      children: [],
-      addChild(entity) {
-        this.children.push(entity)
-      }
-    }
-  }
+  const { app, canvas, engine, Entity } = createHostRuntimeFixture()
   const browserAdapter = browserAdapterModule.createBrowserProductRuntimeAdapter()
   const hostAdapter = browserAdapter.createHostAdapter({
     apiBaseUrl: '/api/v1',
@@ -139,5 +148,50 @@ test('browser host adapter consumes the engine namespace supplied by the host', 
 
   assert.equal(canvas.dataset.realtimeStatus, 'unavailable')
   assert.equal(mount.entities.get('controlled') instanceof Entity, true)
+  mount.dispose()
+})
+
+test('browser host adapter selects the Visual Linkup runtime for a published visual lab scene', () => {
+  const { app, canvas, engine } = createHostRuntimeFixture()
+  const browserAdapter = browserAdapterModule.createBrowserProductRuntimeAdapter()
+  const visualLabScene = {
+    projectRole: 'visual-linkup-lab',
+    variantCount: 1,
+    objectTypes: ['ship'],
+    variants: [{ index: 1, slug: 'white-link-halo', title: 'White Link Halo', family: 'softWhiteLinkup' }],
+    sceneFog: { type: 'exp2', color: [0.045, 0.055, 0.08], density: 0.014 },
+    objects: [
+      {
+        id: 'linkup-lab-01-ship-core',
+        name: 'Linkup Lab 01 ship Core',
+        variant: 'white-link-halo',
+        family: 'softWhiteLinkup',
+        objectType: 'ship',
+        primitive: 'box',
+        position: { x: 0, y: 0, z: 0 },
+        scale: { x: 5, y: 1.5, z: 1.2 },
+        coreOpacity: 0.68,
+        glowColor: { r: 0.82, g: 0.92, b: 1 },
+        glowOpacity: 0.12,
+        shellScale: 1.06
+      }
+    ]
+  }
+  const hostAdapter = browserAdapter.createHostAdapter({
+    apiBaseUrl: '/api/v1',
+    canControlScene: false,
+    moduleCodename: null,
+    runtimeAccessMode: 'member',
+    sceneObjects: [],
+    controlledObjectId: 'controlled',
+    visualLabScene,
+    requiresRuntimeModule: true
+  })
+
+  const mount = hostAdapter.mount({ app, canvas, container: {}, engine })
+
+  assert.equal(canvas.dataset.runtimeSceneMode, 'visual_lab')
+  assert.equal(canvas.dataset.visualLabObjectCount, '1')
+  assert.equal(canvas.dataset.runtimeModuleExecuted, 'true')
   mount.dispose()
 })

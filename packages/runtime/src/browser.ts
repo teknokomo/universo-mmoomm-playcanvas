@@ -9,7 +9,7 @@ import {
 } from '@teknokomo/platformo-react-contracts/playcanvas/host'
 import * as playcanvasNamespace from 'playcanvas'
 import { configureBrowserRuntimeDependencies, type BrowserColyseusCapabilities } from './browser/dependencies.js'
-import { createMmoommPlayCanvasAdapter } from './adapter/runtime.js'
+import { createMmoommPlayCanvasAdapter, createMmoommVisualLabAdapter } from './adapter/runtime.js'
 import type { MmoommPlayCanvasRuntimeOptions } from './adapter/contract.js'
 
 export type MmoommBrowserAdapterDescriptor = Omit<PlayCanvasBrowserAdapterDescriptor, 'artifactHash'>
@@ -36,7 +36,12 @@ const createHostAdapterWithCapabilities = (
   options: MmoommPlayCanvasRuntimeOptions,
   capabilities: BrowserColyseusCapabilities
 ): MmoommBrowserHostAdapter => {
-  const runtimeAdapter = createMmoommPlayCanvasAdapter(options)
+  const runtimeAdapter = options.visualLabScene
+    ? createMmoommVisualLabAdapter({
+        visualLabScene: options.visualLabScene,
+        requiresRuntimeModule: options.requiresRuntimeModule === true
+      })
+    : createMmoommPlayCanvasAdapter(options)
   return {
     contractVersion: PLAYCANVAS_HOST_CONTRACT_VERSION,
     mount(context) {
