@@ -15,7 +15,7 @@ test('authoring declares the fixed-revision neutral extension SDK peer', async (
   assert.equal(root.dependencies?.['@teknokomo/platformo-react-contracts'], undefined)
   assert.equal(
     root.devDependencies['@teknokomo/platformo-react-contracts'],
-    'git+https://github.com/teknokomo/universo-platformo-react-contracts.git#791db3a1d0b0dd92630b983fa3e8fcfafd8a0e94'
+    'git+https://github.com/teknokomo/universo-platformo-react-contracts.git#f7cbbaef0333c6e8344c17dbe1c0fd6f73130119'
   )
   const workspace = await readFile(new URL('../../../pnpm-workspace.yaml', import.meta.url), 'utf8')
   assert.doesNotMatch(workspace, /@universo-react\/extension-sdk/u)

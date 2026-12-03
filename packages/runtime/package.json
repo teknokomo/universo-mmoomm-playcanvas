@@ -23,7 +23,7 @@
   ],
   "sideEffects": false,
   "scripts": {
-    "build": "node ../../scripts/build-package.mjs",
+    "build": "node ../../scripts/build-package.mjs && node scripts/build-browser.mjs",
     "test": "vitest run",
     "lint": "eslint src",
     "typecheck": "tsc --noEmit -p tsconfig.json"
@@ -32,13 +32,14 @@
     "playcanvas": "2.21.4"
   },
   "peerDependencies": {
-    "@teknokomo/platformo-react-contracts": "0.1.0",
-    "@colyseus/sdk": "0.17.43"
+    "@colyseus/sdk": "0.17.43",
+    "@teknokomo/platformo-react-contracts": "0.1.0"
   },
   "devDependencies": {
     "@colyseus/sdk": "0.17.43",
-    "@teknokomo/platformo-react-contracts": "git+https://github.com/teknokomo/universo-platformo-react-contracts.git#791db3a1d0b0dd92630b983fa3e8fcfafd8a0e94",
     "@teknokomo/mmoomm-contracts": "workspace:*",
+    "@teknokomo/platformo-react-contracts": "git+https://github.com/teknokomo/universo-platformo-react-contracts.git#f7cbbaef0333c6e8344c17dbe1c0fd6f73130119",
+    "esbuild": "0.28.2",
     "typescript": "^5.8.3",
     "vitest": "^4.1.6"
   },

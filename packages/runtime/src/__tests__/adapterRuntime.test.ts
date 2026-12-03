@@ -134,7 +134,7 @@ describe('product PlayCanvas host adapters', () => {
 
     await mount.ready
 
-    expect(adapter.contractVersion).toBe(1)
+    expect(adapter.contractVersion).toBe(2)
     expect(canvas.dataset.realtimeStatus).toBe('unavailable')
     expect(mount.entities.has('controlled')).toBe(true)
     expect(mount.hostBridge?.getParticipants()).toEqual({ total: 0, remote: 0 })

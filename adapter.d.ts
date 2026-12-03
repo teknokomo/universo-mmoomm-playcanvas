@@ -14,7 +14,13 @@ export interface ProductRuntimeAdapterContext {
 
 /** Creates the exact-version Schema and authoritative room-policy adapter. */
 export function createProductRuntimeAdapter(): {
-  manifest: typeof MMOOMM_RUNTIME_ADAPTER_MANIFEST
+  manifest: typeof MMOOMM_RUNTIME_ADAPTER_MANIFEST & {
+    artifactHash: string
+    browserAdapter: {
+      artifactPath: 'packages/runtime/dist/browser/adapter.js'
+      adapterAbiVersion: 1
+    }
+  }
   policyVersion: 1
   normalizePlayCanvasRuntimeManifestMetadata(metadata: unknown): Record<string, unknown> | undefined
   createSchemaClasses: typeof import('./packages/contracts/dist/esm/colyseus/schema').createMmoommSchemaClasses

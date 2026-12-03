@@ -9,11 +9,13 @@
     "sourceMap": true,
     "paths": {
       "@teknokomo/mmoomm-playcanvas/contracts": ["../contracts/dist/esm/index.d.ts"],
+      "@teknokomo/mmoomm-contracts/colyseus": ["../contracts/dist/esm/colyseus/index.d.ts"],
+      "@teknokomo/mmoomm-contracts/playcanvas": ["../contracts/dist/esm/playcanvas/index.d.ts"],
       "@teknokomo/platformo-react-contracts/playcanvas/host": [
         "./node_modules/@teknokomo/platformo-react-contracts/dist/types/playcanvas/host/index.d.ts"
       ]
     }
   },
   "include": ["src/**/*.ts"],
-  "exclude": ["src/**/__tests__/**"]
+  "exclude": ["src/**/__tests__/**", "src/browser.ts", "src/browser/**"]
 }
