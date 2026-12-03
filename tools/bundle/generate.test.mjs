@@ -52,7 +52,7 @@ test('CLI output is repeat-stable and default equals --plan-only', () => {
   assert.equal(plan.product, 'universo-mmoomm')
   assert.equal(plan.platformCompatibility.platformRevision, '62cc34c4315a8fc9283ce4dc67539a8daa1ffeb2')
   assert.equal(plan.platformCompatibility.editor, 'v2.30.4')
-  assert.equal(plan.platformCompatibility.editorBuildLockHash, 'sha256:1af056fa36466c40b8e4dc97197cc51d3a888ebffd5c2c5f49b7c3db0667fd42')
+  assert.equal(plan.platformCompatibility.editorBuildLockHash, 'sha256:fd1a6bb914290a43198473b94f1ec0f01e59bd6a5a116898320491023bfe1f0c')
   assert.deepEqual(plan.platformCompatibility, plan.sourceBundle.platformCompatibility)
   assert.equal(plan.sourceBundle.provenance.generator, 'mmoomm-generator')
   assert.match(plan.sourceBundle.provenance.sourceRevision, /^[a-f0-9]{64}$/u)

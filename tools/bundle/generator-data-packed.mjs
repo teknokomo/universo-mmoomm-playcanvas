@@ -51,7 +51,7 @@ export const MMOOMM_PLATFORM_COMPATIBILITY = {
   editor: 'v2.30.4',
   // Baseline profile. A Platformo host injects its current revision and lock
   // fingerprint when preparing an integration plan.
-  editorBuildLockHash: 'sha256:1af056fa36466c40b8e4dc97197cc51d3a888ebffd5c2c5f49b7c3db0667fd42',
+  editorBuildLockHash: 'sha256:fd1a6bb914290a43198473b94f1ec0f01e59bd6a5a116898320491023bfe1f0c',
   runtimeEngine: '2.21.4',
   colyseusProtocol: 1
 }
