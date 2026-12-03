@@ -41,7 +41,7 @@ Uncommitted Editor changes must never be overwritten silently. Version conflicts
 
 ## Runtime adapter
 
-The root package exports the neutral `createProductRuntimeAdapter` factory with `policyVersion: 1`. It composes the prebuilt product Schema classes with `createMmoommServerRoomPolicy`; the policy owns per-room ship seats, reconnect reservation semantics and validated intent ordering without importing Platformo, database or transport code. Platformo loads the adapter through its trusted Node-side boundary and verifies the exact product id, product version, policy version, Colyseus protocol version and Schema fingerprint before registration. A mismatched, tampered or partially configured adapter fails closed.
+The root package exports `createProductRuntimeAdapter` with `policyVersion: 1`. Its `createRoomPolicy(context, capabilities)` factory gives the product policy verified room context and host-provided UUIDv7, time, Schema constructors, transport send/reconnect and state capabilities. MMOOMM owns its Schema, player-to-ship mapping, spawn and movement, product message names and validation, fixed-tick simulation, reconnect/drop behavior, and opaque participant-context projection used by economy code. Flight tuning is read from `productConfiguration`; the neutral scene DTO contains only scene objects and selection identifiers. The policy communicates through generic named messages with opaque payloads and does not import Platformo, its database, or Colyseus directly. Platformo loads the adapter through its trusted boundary and verifies the exact product id, product version, policy version, protocol version and Schema fingerprint before registration. A missing, mismatched, tampered or partially configured adapter fails closed.
 
 ## Git delivery
 

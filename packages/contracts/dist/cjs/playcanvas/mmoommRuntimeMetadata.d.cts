@@ -332,5 +332,22 @@ export declare const mmoommRuntimeMetadataSchema: z.ZodObject<{
 export type MmoommRuntimeMetadata = z.infer<typeof mmoommRuntimeMetadataSchema>;
 export declare const normalizeMmoommRuntimeMetadata: (value: unknown) => MmoommRuntimeMetadata | null;
 export declare const normalizePlayCanvasRuntimeManifestMetadata: (value: unknown) => Record<string, unknown> | undefined;
+export declare const resolveRuntimeSceneConfig: (metadata: unknown) => {
+    objects?: {
+        selectable?: boolean;
+        position: {
+            x: number;
+            y: number;
+            z: number;
+        };
+        scale: {
+            x: number;
+            y: number;
+            z: number;
+        };
+        role?: "camera" | "mesh";
+        id: string;
+    }[];
+} | undefined;
 export {};
 //# sourceMappingURL=mmoommRuntimeMetadata.d.ts.map

@@ -1,57 +1,50 @@
 import { createRequire } from 'node:module'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import type { MmoommRoomMovementPrimitives, MmoommServerRoomPolicy, MmoommServerRoomPolicyOptions } from '../roomPolicy'
+import {
+  MMOOMM_PRODUCT_ID,
+  MMOOMM_PRODUCT_VERSION,
+  MMOOMM_PROTOCOL_VERSION,
+  MMOOMM_SCHEMA_FINGERPRINT
+} from '@teknokomo/mmoomm-contracts/colyseus'
+import type { PlayCanvasRuntimeRoomCapabilities, PlayCanvasRuntimeRoomContext, PlayCanvasRuntimeRoomPolicy } from '../roomPolicy'
 
 interface RuntimeAdapter {
   policyVersion: number
   normalizePlayCanvasRuntimeManifestMetadata(metadata: unknown): Record<string, unknown> | undefined
-  createRoomPolicy(context: {
-    roomOptions: MmoommServerRoomPolicyOptions
-    schemaClasses: { Vector3State: new () => object; ShipState: new () => object; FixedTickSceneState: new () => object }
-    movementPrimitives: MmoommRoomMovementPrimitives
-  }): MmoommServerRoomPolicy
+  resolveRuntimeSceneConfig(metadata: unknown): unknown
+  resolveRoomIdentityConfiguration(productConfiguration: unknown): unknown
+  createRoomPolicy(context: PlayCanvasRuntimeRoomContext, capabilities: PlayCanvasRuntimeRoomCapabilities): PlayCanvasRuntimeRoomPolicy
 }
 
 interface AdapterModule {
   createProductRuntimeAdapter(): RuntimeAdapter
 }
 
-const options: MmoommServerRoomPolicyOptions = {
+const context: PlayCanvasRuntimeRoomContext = {
+  applicationId: 'app-1',
+  scopeId: 'scope-1',
+  accessMode: 'member',
+  publicationId: null,
+  workspaceId: null,
   roomConfigHash: 'room-hash',
-  productVersion: '0.1.0',
-  protocolVersion: 1,
-  schemaFingerprint: 'mmoomm:schema-v1',
-  initialPosition: { x: 0, y: 0, z: 0 },
-  targetObjects: {},
-  guardBoxes: [],
-  occupiedSpheres: [],
-  controlledHalfExtents: { x: 6, y: 2, z: 2 },
-  spawnSafetyMargin: 8,
-  spawnMaxAttempts: 64,
-  spawnRingSpacing: 24,
-  cruiseSpeed: 36,
-  acceleration: 48,
-  deceleration: 48,
-  arrivalRadius: 0.5
+  productId: MMOOMM_PRODUCT_ID,
+  productVersion: MMOOMM_PRODUCT_VERSION,
+  protocolVersion: MMOOMM_PROTOCOL_VERSION,
+  schemaFingerprint: MMOOMM_SCHEMA_FINGERPRINT,
+  scene: { objects: [] },
+  productConfiguration: {}
 }
 
-const movementPrimitives: MmoommRoomMovementPrimitives = {
-  applyMoveToPointIntent: (state, target) => ({ ...state, target }),
-  applyStopIntent: (state) => ({ ...state, target: null }),
-  createStoppedMovementState: (position) => ({ position, velocity: { x: 0, y: 0, z: 0 }, target: null, speed: 0 }),
-  findFreeSpawnPosition: ({ origin }) => origin,
-  resolveSafeTargetOutsideGuards: (_from, target) => target,
-  resolveSafeTargetOutsideOccupiedEntities: (_from, target) => target,
-  stepFixedTickMovement: (state) => ({ state, arrived: false, blocked: false }),
-  orientedBodyBoxesOverlap: () => false,
-  resolveSweptOrientedBodyContact: () => null
-}
-
-const schemaClasses = {
-  Vector3State: class {},
-  ShipState: class {},
-  FixedTickSceneState: class {}
+class SchemaBase {}
+class MapSchemaBase extends Map<string, unknown> {}
+const capabilities: PlayCanvasRuntimeRoomCapabilities = {
+  createUuidV7: () => '019ccefc-2f7b-7b36-82f4-85cdb1312201',
+  now: () => 1000,
+  schema: { SchemaBase, MapSchemaBase, defineTypes: () => undefined },
+  setState: () => undefined,
+  allowReconnection: async () => undefined,
+  broadcast: () => undefined
 }
 
 const rootUrl = new URL('../../../../', import.meta.url)
@@ -60,11 +53,12 @@ const cjsAdapterPath = fileURLToPath(new URL('adapter.cjs', rootUrl))
 const requireFromTest = createRequire(import.meta.url)
 
 describe('Product runtime adapter module parity', () => {
-  it('keeps the trusted adapter ABI at v1 and exposes the v2 simulation policy in ESM and CJS', async () => {
+  it('keeps the trusted adapter ABI at v1 and creates the neutral policy in ESM and CJS', async () => {
     const esmModule: unknown = await import(pathToFileURL(esmAdapterPath).href)
     const cjsModule: unknown = requireFromTest(cjsAdapterPath)
     const modules = [esmModule, cjsModule] as AdapterModule[]
     const untrustedMetadata = {
+      productId: 'universo-mmoomm',
       generatedFrom: 'playcanvasProjectStorageModel',
       sourceProjectChecksum: 'a'.repeat(64),
       accessToken: 'remove-me',
@@ -97,20 +91,80 @@ describe('Product runtime adapter module parity', () => {
         provenance: { accessToken: 'remove-me' }
       }
     }
+    const sceneMetadata = {
+      productId: 'universo-mmoomm',
+      generatedFrom: 'playcanvasProjectStorageModel',
+      sourceProjectChecksum: 'a'.repeat(64),
+      accessToken: 'remove-me',
+      provenance: { apiKey: 'remove-me' },
+      mmoomm: {
+        scene: {
+          objects: [
+            {
+              id: 'ship',
+              role: 'mesh',
+              position: { x: 1, y: 2, z: 3 },
+              scale: { x: 1, y: 1, z: 1 },
+              selectable: true,
+              guard: false
+            }
+          ],
+          controlledObjectId: 'ship',
+          targetObjectId: 'station',
+          privateData: { token: 'remove-me' }
+        },
+        privateData: 'remove-me'
+      }
+    }
+    const malformedSceneMetadata = {
+      productId: 'universo-mmoomm',
+      mmoomm: { scene: { controlledObjectId: 42 } }
+    }
     const projections: Array<Record<string, unknown> | undefined> = []
+    const sceneProjections: unknown[] = []
+    const identityProjections: unknown[] = []
+    const productConfiguration = {
+      manifestMetadata: { productId: 'universo-mmoomm', stableSetting: 'same' },
+      serverRoomOptions: { cruiseSpeed: 36, occupiedSpheres: [{ position: { x: 1, y: 2, z: 3 } }], spawnRingSpacing: 24 }
+    }
 
     for (const module of modules) {
       const adapter = module.createProductRuntimeAdapter()
       expect(adapter.policyVersion).toBe(1)
       projections.push(adapter.normalizePlayCanvasRuntimeManifestMetadata(untrustedMetadata))
-      const policy = adapter.createRoomPolicy({ roomOptions: options, schemaClasses, movementPrimitives })
-      expect(policy.policyVersion).toBe(2)
-      expect(policy.resolveSpawnPosition(new Map())).toEqual(options.initialPosition)
-      expect(typeof policy.simulateTick).toBe('function')
+      sceneProjections.push(adapter.resolveRuntimeSceneConfig(sceneMetadata))
+      identityProjections.push(adapter.resolveRoomIdentityConfiguration(productConfiguration))
+      expect(adapter.resolveRuntimeSceneConfig({ ...sceneMetadata, productId: undefined })).toBeUndefined()
+      expect(adapter.resolveRuntimeSceneConfig({ ...sceneMetadata, productId: 'another-product' })).toBeUndefined()
+      expect(adapter.resolveRuntimeSceneConfig(malformedSceneMetadata)).toBeUndefined()
+      let assigned: unknown
+      const localCapabilities = {
+        ...capabilities,
+        setState: (state: object) => {
+          assigned = state
+        }
+      }
+      const policy = adapter.createRoomPolicy(context, localCapabilities)
+      expect(policy.policyVersion).toBe(1)
+      policy.onCreate()
+      expect(assigned).toBeInstanceOf(SchemaBase)
+      const pilot = {
+        sessionId: 'adapter-session',
+        userId: 'adapter-user',
+        displayName: 'Adapter',
+        canControl: true,
+        send: () => undefined
+      }
+      expect(policy.onJoin(pilot)).toBe(true)
+      policy.onMessage(pilot, 'identify_local_ship', null)
+      policy.onTick(50)
+      expect(policy.resolveParticipantContext('adapter-user')).toEqual({ position: { x: 0, y: 0, z: 0 }, stations: [] })
+      policy.onDispose()
     }
 
     expect(projections[0]).toEqual(projections[1])
     expect(projections[0]).toMatchObject({
+      productId: 'universo-mmoomm',
       generatedFrom: 'playcanvasProjectStorageModel',
       sourceProjectChecksum: 'a'.repeat(64),
       mmoomm: {
@@ -119,5 +173,27 @@ describe('Product runtime adapter module parity', () => {
       }
     })
     expect(JSON.stringify(projections[0])).not.toMatch(/remove-me/u)
+
+    expect(sceneProjections[0]).toEqual(sceneProjections[1])
+    expect(sceneProjections[0]).toEqual({
+      objects: [
+        {
+          id: 'ship',
+          role: 'mesh',
+          position: { x: 1, y: 2, z: 3 },
+          scale: { x: 1, y: 1, z: 1 },
+          selectable: true
+        }
+      ]
+    })
+    expect(JSON.stringify(sceneProjections[0])).not.toMatch(/guard|controlledObjectId|targetObjectId/u)
+    expect(JSON.stringify(sceneProjections[0])).not.toMatch(/remove-me/u)
+
+    expect(identityProjections[0]).toEqual(identityProjections[1])
+    expect(identityProjections[0]).toEqual({
+      manifestMetadata: { productId: 'universo-mmoomm', stableSetting: 'same' },
+      serverRoomOptions: { cruiseSpeed: 36, spawnRingSpacing: 24 }
+    })
+    expect(productConfiguration.serverRoomOptions.occupiedSpheres).toHaveLength(1)
   })
 })

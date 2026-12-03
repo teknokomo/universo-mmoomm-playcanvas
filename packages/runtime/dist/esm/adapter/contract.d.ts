@@ -1,5 +1,5 @@
 import type { MmoommRuntimeScene, MmoommVisualLabScene } from '@teknokomo/mmoomm-playcanvas/contracts';
-import type { CanvasPickResult, PlayCanvasHostAdapter, PlayCanvasHostAdapterContext, PlayCanvasHostAdapterMount, PlayCanvasHostIntent, PlayCanvasVector3Like } from '@teknokomo/platformo-react-contracts/playcanvas/host';
+import type { CanvasPickResult, PlayCanvasHostAdapter, PlayCanvasHostAdapterContext, PlayCanvasHostAdapterMount, PlayCanvasVector3Like } from '@teknokomo/platformo-react-contracts/playcanvas/host';
 import type { MmoommParticipantSummary, MmoommRealtimeStatus } from '../realtime/contract.js';
 export type MmoommSceneObjectConfig = NonNullable<MmoommRuntimeScene['objects']>[number];
 export interface MmoommRuntimeSceneConfig {
@@ -10,7 +10,6 @@ export interface MmoommRuntimeSceneConfig {
 export type MmoommPlayCanvasAdapter = PlayCanvasHostAdapter<HTMLCanvasElement, HTMLDivElement>;
 export type MmoommPlayCanvasAdapterContext = PlayCanvasHostAdapterContext<HTMLCanvasElement, HTMLDivElement>;
 export type MmoommPlayCanvasAdapterMount = PlayCanvasHostAdapterMount;
-export type MmoommMovementIntent = PlayCanvasHostIntent;
 export type MmoommVector3 = PlayCanvasVector3Like;
 export type MmoommCanvasPickResult = CanvasPickResult;
 export interface MmoommPlayCanvasRuntimeOptions {

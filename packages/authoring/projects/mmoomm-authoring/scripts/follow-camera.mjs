@@ -9,8 +9,8 @@
  * Host contract: DOM input (toolbar buttons, pointer drag, wheel) stays in the
  * widget; the widget calls this script's public methods (`zoomBy`, `rotateBy`,
  * `setDragDelta`, `resetView`). Published scripts can use the frozen
- * `this.app.__universoHost` facade: `{ sendIntent(intent),
- * pickAt(clientX, clientY, includeFlightPlane), getParticipants() }`.
+ * `this.app.__universoHost` facade: `{ sendMessage(messageType, payload),
+ * pickAt(clientX, clientY, includePlane), getParticipants() }`.
  * The backend builtin-script catalog is the canonical source for this asset;
  * the fixture generator reads it directly when authoring project snapshots.
  */
@@ -112,11 +112,11 @@ export class FollowCamera extends Script {
     this.distance = this.resetDistance
   }
 
-  pickAt(clientX, clientY, includeFlightPlane = false) {
+  pickAt(clientX, clientY, includePlane = false) {
     const bridge = this.app?.__universoHost
     if (typeof bridge?.pickAt !== 'function') return null
     if (![clientX, clientY].every((value) => typeof value === 'number' && Number.isFinite(value))) return null
-    return bridge.pickAt(clientX, clientY, includeFlightPlane === true)
+    return bridge.pickAt(clientX, clientY, includePlane === true)
   }
 
   // ---- Per-frame follow positioning ----

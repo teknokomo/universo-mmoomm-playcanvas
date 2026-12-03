@@ -1,16 +1,5 @@
-import type { MmoommVector3 } from './contract.js';
-export type MmoommSequencedMovementIntent = {
-    type: 'move_to_point';
-    target: MmoommVector3;
-    seq: number;
-} | {
-    type: 'move_to_object';
-    objectId: string;
-    seq: number;
-} | {
-    type: 'stop';
-    seq: number;
-};
+import type { MmoommMovementIntent, MmoommVector3 } from '@teknokomo/mmoomm-contracts/colyseus';
+export type MmoommSequencedMovementIntent = MmoommMovementIntent;
 export declare const createMmoommMoveToPointIntent: (target: MmoommVector3, seq: number) => MmoommSequencedMovementIntent;
 export declare const createMmoommMoveToObjectIntent: (objectId: string, seq: number) => MmoommSequencedMovementIntent;
 export declare const createMmoommStopIntent: (seq: number) => MmoommSequencedMovementIntent;

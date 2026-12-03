@@ -13,7 +13,7 @@ interface ScenePickerOptions {
     resolveFlightForward(): MmoommVector3;
 }
 export declare const createMmoommScenePicker: (options: ScenePickerOptions) => {
-    pickAt: (clientX: number, clientY: number, includeFlightPlane: boolean) => MmoommCanvasPickResult | null;
+    pickAt: (clientX: number, clientY: number, includePlane: boolean) => MmoommCanvasPickResult | null;
 };
 export {};
 //# sourceMappingURL=scenePicker.d.ts.map

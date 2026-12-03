@@ -1,20 +1,16 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
-  createMmoommServerRoomPolicy,
   type MmoommMovementIntent,
   type MmoommMovementState,
   type MmoommRoomMovementPrimitives,
   type MmoommRoomSimulationShipRuntime,
   type MmoommRoomSimulationShipState,
-  type MmoommServerRoomPolicyOptions,
+  type MmoommRoomSimulationOptions,
   type MmoommVector3
 } from '../roomPolicy'
+import { createMmoommRoomSimulation } from '../roomSimulation'
 
-const options: MmoommServerRoomPolicyOptions = {
-  roomConfigHash: 'room-hash',
-  productVersion: '0.1.0',
-  protocolVersion: 1,
-  schemaFingerprint: 'mmoomm:schema-v1',
+const options: MmoommRoomSimulationOptions = {
   initialPosition: { x: 0, y: 0, z: 0 },
   targetObjects: { station: { x: 100, y: 0, z: 0 } },
   guardBoxes: [{ center: { x: 50, y: 0, z: 0 }, halfExtents: { x: 10, y: 10, z: 10 } }],
@@ -85,23 +81,20 @@ const createState = (runtimes: readonly MmoommRoomSimulationShipRuntime[]) => ({
   ships: new Map(runtimes.map((runtime) => [runtime.shipId, createShipState(runtime.shipId, runtime.movement.position.x)]))
 })
 
-const makePolicy = (
-  config: Partial<MmoommServerRoomPolicyOptions> = {},
+const makeSimulation = (
+  config: Partial<MmoommRoomSimulationOptions> = {},
   primitiveOverrides: Partial<MmoommRoomMovementPrimitives> = {}
 ) => {
   const policyOptions = { ...options, ...config }
   const primitives = createMovementPrimitives(primitiveOverrides)
-  const policy = createMmoommServerRoomPolicy(policyOptions, primitives)
-  policy.onCreate()
+  const policy = createMmoommRoomSimulation(policyOptions, primitives)
   return { policy, primitives, options: policyOptions }
 }
 
-describe('MMOOMM authoritative room simulation policy', () => {
+describe('MMOOMM authoritative room simulation', () => {
   it('resolves intent targets against configured guards, asteroids and active ships', () => {
-    const { policy, primitives, options: policyOptions } = makePolicy()
-    policy.onShipCreated({ userId: 'user-a', shipId: 'ship-a' })
+    const { policy, primitives, options: policyOptions } = makeSimulation()
     const intent: MmoommMovementIntent = { type: 'move_to_object', objectId: 'station', seq: 1 }
-    expect(policy.onMessage({ userId: 'user-a', shipId: 'ship-a', message: 'intent', intent })).toBe(true)
 
     const mover = createRuntime('ship-a', 0, [intent])
     const blocker = createRuntime('ship-b', 12)
@@ -153,7 +146,7 @@ describe('MMOOMM authoritative room simulation policy', () => {
   })
 
   it('sorts queued input by sequence and preserves stop, target and arrival transitions', () => {
-    const { policy, primitives } = makePolicy(
+    const { policy, primitives } = makeSimulation(
       {},
       {
         stepFixedTickMovement: vi.fn((state) => ({
@@ -163,14 +156,9 @@ describe('MMOOMM authoritative room simulation policy', () => {
         }))
       }
     )
-    policy.onShipCreated({ userId: 'user-a', shipId: 'ship-a' })
     const seq1: MmoommMovementIntent = { type: 'move_to_object', objectId: 'station', seq: 1 }
     const seq2: MmoommMovementIntent = { type: 'move_to_point', target: { x: 20, y: 0, z: 0 }, seq: 2 }
     const seq3: MmoommMovementIntent = { type: 'stop', seq: 3 }
-    for (const intent of [seq1, seq2, seq3]) {
-      expect(policy.onMessage({ userId: 'user-a', shipId: 'ship-a', message: 'intent', intent })).toBe(true)
-    }
-
     const runtime = createRuntime('ship-a', 0, [seq2, seq1, seq3])
     const state = createState([runtime])
     policy.simulateTick({ ships: new Map([[runtime.shipId, runtime]]), state, deltaMs: 50 })
@@ -209,7 +197,7 @@ describe('MMOOMM authoritative room simulation policy', () => {
       }
       return null
     })
-    const { policy, primitives } = makePolicy(
+    const { policy, primitives } = makeSimulation(
       {},
       {
         stepFixedTickMovement: stepMovement,
@@ -235,7 +223,7 @@ describe('MMOOMM authoritative room simulation policy', () => {
 
   it('uses Product spawn blockers and excludes ships reserved for reconnect', () => {
     const findSpawn = vi.fn(({ origin }: { origin: MmoommVector3 }) => ({ x: origin.x + 1, y: origin.y, z: origin.z }))
-    const { policy, primitives, options: policyOptions } = makePolicy({}, { findFreeSpawnPosition: findSpawn })
+    const { policy, primitives, options: policyOptions } = makeSimulation({}, { findFreeSpawnPosition: findSpawn })
     const active = createRuntime('ship-a', 12)
     const reconnecting = createRuntime('ship-b', 24, [], Date.now() + 30_000)
 

@@ -14,8 +14,8 @@
  * (`setPredictionTarget`, `setPendingPredictionCount`, `setAuthoritativeState`,
  * `applyPredictionAck`, `clearAuthoritativeState`, `updateDesiredOrientation`,
  * `syncPosition`). Published scripts can use the frozen
- * `this.app.__universoHost` facade: `{ sendIntent(intent),
- * pickAt(clientX, clientY, includeFlightPlane), getParticipants() }`.
+ * `this.app.__universoHost` facade: `{ sendMessage(messageType, payload),
+ * pickAt(clientX, clientY, includePlane), getParticipants() }`.
  * The backend builtin-script catalog is the canonical source for this asset;
  * the fixture generator reads it directly when authoring project snapshots.
  */
@@ -256,16 +256,16 @@ export class FlightControl extends Script {
    * host widget; authored scripts can request an intent through the narrow,
    * capability-checked facade without reaching into the Colyseus room.
    */
-  sendIntent(intent) {
+  sendMovementIntent(intent) {
     const bridge = this.app?.__universoHost
-    return typeof bridge?.sendIntent === 'function' && bridge.sendIntent(intent) === true
+    return typeof bridge?.sendMessage === 'function' && bridge.sendMessage('intent', intent) === true
   }
 
   requestMoveToPoint(target) {
     if (!target || ![target.x, target.y, target.z].every((value) => typeof value === 'number' && Number.isFinite(value))) {
       return false
     }
-    return this.sendIntent({
+    return this.sendMovementIntent({
       type: 'move_to_point',
       target: { x: target.x, y: target.y, z: target.z }
     })
@@ -273,14 +273,14 @@ export class FlightControl extends Script {
 
   requestMoveToObject(objectId) {
     if (typeof objectId !== 'string' || !objectId.trim() || objectId.trim().length > 128) return false
-    return this.sendIntent({
+    return this.sendMovementIntent({
       type: 'move_to_object',
       objectId: objectId.trim()
     })
   }
 
   requestStop() {
-    return this.sendIntent({ type: 'stop' })
+    return this.sendMovementIntent({ type: 'stop' })
   }
 
   // ---- Per-frame kinematics ----

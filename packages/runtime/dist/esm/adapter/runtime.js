@@ -1,5 +1,6 @@
 import * as pc from 'playcanvas';
 import { PLAYCANVAS_HOST_CONTRACT_VERSION } from '@teknokomo/platformo-react-contracts/playcanvas/host';
+import { mmoommMovementCommandSchema } from '@teknokomo/mmoomm-contracts/colyseus';
 import { createMmoommMoveToObjectIntent, createMmoommMoveToPointIntent, createMmoommStopIntent } from './movement.js';
 import { FLIGHT_CONTROL_SCRIPT_NAME, FOLLOW_CAMERA_SCRIPT_NAME, getMmoommEntityScriptInstance as getEntityScriptInstance, REMOTE_SHIPS_SCRIPT_NAME } from './scripts.js';
 import { createMmoommScenePicker } from './scenePicker.js';
@@ -242,7 +243,12 @@ export const createMmoommPlayCanvasAdapter = (options) => ({
                 remote: Number.isInteger(remote) && remote >= 0 ? remote : 0
             };
         };
-        const sendIntent = (intent) => dispatchHostIntent(intent) !== null;
+        const sendMessage = (messageType, payload) => {
+            if (messageType !== 'intent')
+                return false;
+            const parsed = mmoommMovementCommandSchema.safeParse(payload);
+            return parsed.success && dispatchHostIntent(parsed.data) !== null;
+        };
         const handleCameraControl = (detail) => {
             const cameraApi = resolveFollowCameraApi();
             if (!cameraApi)
@@ -285,7 +291,7 @@ export const createMmoommPlayCanvasAdapter = (options) => ({
             ...(options.onLocalShipAssigned ? { onLocalShipAssigned: options.onLocalShipAssigned } : {})
         });
         const hostBridge = {
-            sendIntent,
+            sendMessage,
             pickAt,
             getParticipants
         };

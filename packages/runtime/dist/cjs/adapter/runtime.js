@@ -36,6 +36,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.createMmoommVisualLabAdapter = exports.createMmoommPlayCanvasAdapter = void 0;
 const pc = __importStar(require("playcanvas"));
 const host_1 = require("@teknokomo/platformo-react-contracts/playcanvas/host");
+const colyseus_1 = require("@teknokomo/mmoomm-contracts/colyseus");
 const movement_js_1 = require("./movement.js");
 const scripts_js_1 = require("./scripts.js");
 const scenePicker_js_1 = require("./scenePicker.js");
@@ -278,7 +279,12 @@ const createMmoommPlayCanvasAdapter = (options) => ({
                 remote: Number.isInteger(remote) && remote >= 0 ? remote : 0
             };
         };
-        const sendIntent = (intent) => dispatchHostIntent(intent) !== null;
+        const sendMessage = (messageType, payload) => {
+            if (messageType !== 'intent')
+                return false;
+            const parsed = colyseus_1.mmoommMovementCommandSchema.safeParse(payload);
+            return parsed.success && dispatchHostIntent(parsed.data) !== null;
+        };
         const handleCameraControl = (detail) => {
             const cameraApi = resolveFollowCameraApi();
             if (!cameraApi)
@@ -321,7 +327,7 @@ const createMmoommPlayCanvasAdapter = (options) => ({
             ...(options.onLocalShipAssigned ? { onLocalShipAssigned: options.onLocalShipAssigned } : {})
         });
         const hostBridge = {
-            sendIntent,
+            sendMessage,
             pickAt,
             getParticipants
         };

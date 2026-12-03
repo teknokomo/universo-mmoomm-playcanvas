@@ -9,8 +9,8 @@
  * Host contract: room state snapshots are pushed in by the widget through
  * `applySnapshot(shipsMap)` where the map carries normalized render states
  * (`{ position, heading }`). Published scripts can use the frozen
- * `this.app.__universoHost` facade: `{ sendIntent(intent),
- * pickAt(clientX, clientY, includeFlightPlane), getParticipants() }`.
+ * `this.app.__universoHost` facade: `{ sendMessage(messageType, payload),
+ * pickAt(clientX, clientY, includePlane), getParticipants() }`.
  * The backend builtin-script catalog is the canonical source for this asset;
  * the fixture generator reads it directly when authoring project snapshots.
  */

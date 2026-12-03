@@ -1,18 +1,14 @@
-import type { MmoommSchemaFactoryResult } from './packages/contracts/dist/esm/colyseus/schema'
 import type { MMOOMM_RUNTIME_ADAPTER_MANIFEST } from './packages/contracts/dist/esm/colyseus/protocol'
 import type {
-  MmoommRoomMovementPrimitives,
-  MmoommServerRoomPolicy,
-  MmoommServerRoomPolicyOptions
+  PlayCanvasRuntimeRoomCapabilities,
+  PlayCanvasRuntimeRoomContext,
+  PlayCanvasRuntimeRoomPolicy,
+  PlayCanvasRuntimeRoomIdentityResolver
 } from './packages/server-policy/dist/esm/roomPolicy'
 
-export interface ProductRuntimeAdapterContext {
-  roomOptions: MmoommServerRoomPolicyOptions
-  schemaClasses: MmoommSchemaFactoryResult
-  movementPrimitives: MmoommRoomMovementPrimitives
-}
+export interface ProductRuntimeAdapterContext extends PlayCanvasRuntimeRoomContext {}
 
-/** Creates the exact-version Schema and authoritative room-policy adapter. */
+/** Creates the exact-version Schema and authoritative MMOOMM room-policy adapter. */
 export function createProductRuntimeAdapter(): {
   manifest: typeof MMOOMM_RUNTIME_ADAPTER_MANIFEST & {
     artifactHash: string
@@ -23,6 +19,8 @@ export function createProductRuntimeAdapter(): {
   }
   policyVersion: 1
   normalizePlayCanvasRuntimeManifestMetadata(metadata: unknown): Record<string, unknown> | undefined
+  resolveRuntimeSceneConfig(metadata: unknown): Record<string, unknown> | undefined
+  resolveRoomIdentityConfiguration: PlayCanvasRuntimeRoomIdentityResolver['resolveRoomIdentityConfiguration']
   createSchemaClasses: typeof import('./packages/contracts/dist/esm/colyseus/schema').createMmoommSchemaClasses
-  createRoomPolicy(context: ProductRuntimeAdapterContext): MmoommServerRoomPolicy
+  createRoomPolicy(context: PlayCanvasRuntimeRoomContext, capabilities: PlayCanvasRuntimeRoomCapabilities): PlayCanvasRuntimeRoomPolicy
 }

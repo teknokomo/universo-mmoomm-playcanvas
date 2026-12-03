@@ -149,7 +149,7 @@ test('canonical native bindings are preserved but authorScene receives a script-
   const scenePath = path.join(authoringRoot, 'projects', 'mmoomm-authoring', 'scenes', 'main-scene.json')
   const sceneText = await readFile(scenePath, 'utf8')
   const scene = JSON.parse(sceneText)
-  assert.equal(sha256(sceneText), '2c2d244b8b6c1d0718f280b3a66e0f0c30543ac116249421d5b2f5f2e1dcc243')
+  assert.equal(sha256(sceneText), 'f449e140cd7331701583b59caf402d51352f8c05e6c23f396d680ce95eb2b702')
   const ship = scene.entities.find((entity) => entity.name === 'MMOOMM Ship')
   const camera = scene.entities.find((entity) => entity.name === 'MMOOMM Follow Camera')
   assert.deepEqual(ship.components.script.order, ['flightControl', 'remoteShips'])
@@ -185,7 +185,7 @@ test('Visual Linkup Lab remains script-free with canonical geometry and material
   const scenePath = path.join(authoringRoot, 'projects', 'visual-linkup-lab', 'scenes', 'main-scene.json')
   const sceneText = await readFile(scenePath, 'utf8')
   const scene = JSON.parse(sceneText)
-  assert.equal(sha256(sceneText), '66f3cf3f05c1d7450f91b4f50eda52e3e1b1807e0c42dbc724bbf077659327b7')
+  assert.equal(sha256(sceneText), '9d09b05dacb46e9332b0bab44f7ed88fc664ce156b7caa510923f0af36fd4bd1')
   assert.equal(scene.entities.length, 148)
   assert.equal(scene.assets.length, 144)
   assert.equal(scene.metadata.mmoomm.visualLab.variantCount, 16)
@@ -215,9 +215,9 @@ test('script and runtime module sources are canonical, hashed and not duplicated
   const plan = JSON.parse(generate())
   const scripts = stepParams(plan, 'authorScripts').scripts
   const expected = {
-    'flight-control.mjs': 'b2af935c8fd1d7330e9db47a2a87d652b89001d2b753b8e8fe7d2b0eca650ca7',
-    'follow-camera.mjs': 'cc67f9096265d68d6427b0a5e8f3e6f867a6f7560f91febd6d34eb1018d5126f',
-    'remote-ships.mjs': 'aaa9b02b8815e8ecad43c10e6f1acaeac20e13fbc272b064173c5f98c53680b3'
+    'flight-control.mjs': '616a3968c31fbc5ca05884f8b443d05bbadecbbe50a049ff929f1b0c432d0711',
+    'follow-camera.mjs': '7d96a42fce6d564fbe6a2ce0e9fec146258636ce78bfbb4e709632ace0e5dc68',
+    'remote-ships.mjs': '7a2c6400a50235c0582419e1ef7279d02e25db897ca31658661687b77ed5d680'
   }
   for (const script of scripts) {
     const filename = path.posix.basename(script.source.file)

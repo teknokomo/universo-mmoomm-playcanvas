@@ -29,6 +29,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
+    "@teknokomo/mmoomm-contracts": "workspace:*",
     "playcanvas": "2.21.4"
   },
   "peerDependencies": {
@@ -37,8 +38,7 @@
   },
   "devDependencies": {
     "@colyseus/sdk": "0.17.43",
-    "@teknokomo/mmoomm-contracts": "workspace:*",
-    "@teknokomo/platformo-react-contracts": "git+https://github.com/teknokomo/universo-platformo-react-contracts.git#f7cbbaef0333c6e8344c17dbe1c0fd6f73130119",
+    "@teknokomo/platformo-react-contracts": "git+https://github.com/teknokomo/universo-platformo-react-contracts.git#fee6bd59f8c6719b9f9cf6efe1e70a5f722ddb5e",
     "esbuild": "0.28.2",
     "typescript": "^5.8.3",
     "vitest": "^4.1.6"

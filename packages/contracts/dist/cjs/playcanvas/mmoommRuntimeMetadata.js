@@ -23268,10 +23268,52 @@ var require_zod = __commonJS({
   }
 });
 
+// dist/cjs/colyseus/protocol.js
+var require_protocol = __commonJS({
+  "dist/cjs/colyseus/protocol.js"(exports2) {
+    "use strict";
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    exports2.assertMmoommCompatibleHandshake = exports2.MmoommCompatibilityError = exports2.MMOOMM_RUNTIME_ADAPTER_MANIFEST = exports2.MMOOMM_SCHEMA_FINGERPRINT = exports2.MMOOMM_SCHEMA_DESCRIPTOR = exports2.MMOOMM_PROTOCOL_VERSION = exports2.MMOOMM_PRODUCT_VERSION = exports2.MMOOMM_PRODUCT_ID = void 0;
+    exports2.MMOOMM_PRODUCT_ID = "universo-mmoomm";
+    exports2.MMOOMM_PRODUCT_VERSION = "0.1.0";
+    exports2.MMOOMM_PROTOCOL_VERSION = 1;
+    exports2.MMOOMM_SCHEMA_DESCRIPTOR = "fixed-tick-scene:v1:ships.map<ship>{shipId:string,displayName:string,connected:boolean,currentCommand:string,currentCommandObjectId:string,lastProcessedInputSeq:number,lastServerTick:number,position:vector3,velocity:vector3,heading:vector3,target:vector3,hasTarget:boolean,speed:number};serverTick:number";
+    exports2.MMOOMM_SCHEMA_FINGERPRINT = `mmoomm:${exports2.MMOOMM_SCHEMA_DESCRIPTOR}`;
+    exports2.MMOOMM_RUNTIME_ADAPTER_MANIFEST = {
+      productId: exports2.MMOOMM_PRODUCT_ID,
+      productVersion: exports2.MMOOMM_PRODUCT_VERSION,
+      protocolVersion: exports2.MMOOMM_PROTOCOL_VERSION,
+      schemaFingerprint: exports2.MMOOMM_SCHEMA_FINGERPRINT
+    };
+    var MmoommCompatibilityError = class extends Error {
+      code;
+      constructor(code) {
+        super(code);
+        this.name = "MmoommCompatibilityError";
+        this.code = code;
+      }
+    };
+    exports2.MmoommCompatibilityError = MmoommCompatibilityError;
+    var assertMmoommCompatibleHandshake = (input, expected) => {
+      if (!input || typeof input !== "object")
+        throw new MmoommCompatibilityError("MMOOMM_PROTOCOL_MISMATCH");
+      const candidate = input;
+      if (candidate.protocolVersion !== expected.protocolVersion) {
+        throw new MmoommCompatibilityError("MMOOMM_PROTOCOL_MISMATCH");
+      }
+      if (candidate.schemaFingerprint !== expected.schemaFingerprint) {
+        throw new MmoommCompatibilityError("MMOOMM_SCHEMA_MISMATCH");
+      }
+    };
+    exports2.assertMmoommCompatibleHandshake = assertMmoommCompatibleHandshake;
+  }
+});
+
 // dist/cjs/playcanvas/mmoommRuntimeMetadata.js
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.normalizePlayCanvasRuntimeManifestMetadata = exports.normalizeMmoommRuntimeMetadata = exports.mmoommRuntimeMetadataSchema = exports.mmoommVisualLabSceneSchema = exports.mmoommRuntimeSceneSchema = exports.MMOOMM_VISUAL_LAB_MAX_LOW_POLY_BANDS = exports.MMOOMM_VISUAL_LAB_MAX_OBJECTS = void 0;
+exports.resolveRuntimeSceneConfig = exports.normalizePlayCanvasRuntimeManifestMetadata = exports.normalizeMmoommRuntimeMetadata = exports.mmoommRuntimeMetadataSchema = exports.mmoommVisualLabSceneSchema = exports.mmoommRuntimeSceneSchema = exports.MMOOMM_VISUAL_LAB_MAX_LOW_POLY_BANDS = exports.MMOOMM_VISUAL_LAB_MAX_OBJECTS = void 0;
 var zod_1 = require_zod();
+var protocol_1 = require_protocol();
 exports.MMOOMM_VISUAL_LAB_MAX_OBJECTS = 128;
 exports.MMOOMM_VISUAL_LAB_MAX_LOW_POLY_BANDS = 16;
 var mmoommRuntimeVector3Schema = zod_1.z.object({
@@ -23367,6 +23409,7 @@ var normalizeMmoommRuntimeMetadata = (value) => {
 };
 exports.normalizeMmoommRuntimeMetadata = normalizeMmoommRuntimeMetadata;
 var playCanvasRuntimeManifestMetadataSchema = zod_1.z.object({
+  productId: zod_1.z.literal(protocol_1.MMOOMM_PRODUCT_ID),
   generatedFrom: zod_1.z.literal("playcanvasProjectStorageModel").optional(),
   sourceProjectChecksum: zod_1.z.string().regex(/^[a-f0-9]{64}$/iu).optional(),
   mmoomm: exports.mmoommRuntimeMetadataSchema.optional()
@@ -23376,6 +23419,7 @@ var normalizePlayCanvasRuntimeManifestMetadata = (value) => {
   if (!parsed.success)
     return void 0;
   const normalized = {};
+  normalized.productId = parsed.data.productId;
   if (parsed.data.generatedFrom !== void 0)
     normalized.generatedFrom = parsed.data.generatedFrom;
   if (parsed.data.sourceProjectChecksum !== void 0)
@@ -23386,4 +23430,24 @@ var normalizePlayCanvasRuntimeManifestMetadata = (value) => {
   return Object.keys(normalized).length > 0 ? normalized : void 0;
 };
 exports.normalizePlayCanvasRuntimeManifestMetadata = normalizePlayCanvasRuntimeManifestMetadata;
+var resolveRuntimeSceneConfig = (metadata) => {
+  const parsed = playCanvasRuntimeManifestMetadataSchema.safeParse(metadata);
+  if (!parsed.success)
+    return void 0;
+  const scene = parsed.data.mmoomm?.scene;
+  if (!scene)
+    return void 0;
+  return {
+    ...scene.objects !== void 0 ? {
+      objects: scene.objects.map(({ id, role, position, scale, selectable }) => ({
+        id,
+        ...role !== void 0 ? { role } : {},
+        position: { x: position.x, y: position.y, z: position.z },
+        scale: { x: scale.x, y: scale.y, z: scale.z },
+        ...selectable !== void 0 ? { selectable } : {}
+      }))
+    } : {}
+  };
+};
+exports.resolveRuntimeSceneConfig = resolveRuntimeSceneConfig;
 //# sourceMappingURL=mmoommRuntimeMetadata.js.map

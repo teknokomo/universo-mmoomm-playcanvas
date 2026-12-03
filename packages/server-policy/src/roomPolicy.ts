@@ -1,18 +1,32 @@
 import {
+  mmoommMovementIntentSchema,
+  MMOOMM_PRODUCT_ID,
+  MMOOMM_PRODUCT_VERSION,
+  MMOOMM_PROTOCOL_VERSION,
+  MMOOMM_SCHEMA_FINGERPRINT
+} from '@teknokomo/mmoomm-contracts/colyseus'
+import type { MmoommMovementIntent, MmoommVector3 } from '@teknokomo/mmoomm-contracts/colyseus'
+import { normalizePlayCanvasRuntimeManifestMetadata } from '@teknokomo/mmoomm-contracts/playcanvas'
+import { z } from 'zod'
+import {
   createMmoommRoomSimulation,
-  type MmoommMovementIntent,
-  type MmoommRoomMovementPrimitives,
+  type MmoommAabbBox,
   type MmoommRoomSimulationOptions,
-  type MmoommRoomSimulationShipRuntime,
-  type MmoommRoomSimulationTick,
-  type MmoommVector3
+  type MmoommRoomSimulationShipRuntime
 } from './roomSimulation'
+import { createMmoommRoomMovementPrimitives } from './roomMovement'
+import { createMmoommSchemaClasses, type MmoommRoomState } from './roomSchema'
+import type {
+  PlayCanvasRuntimeRoomCapabilities,
+  PlayCanvasRuntimeRoomClient,
+  PlayCanvasRuntimeRoomContext,
+  PlayCanvasRuntimeRoomPolicy
+} from './roomContractSeam'
 
 export type {
   MmoommAabbBox,
   MmoommFixedTickMovementOptions,
   MmoommFixedTickMovementResult,
-  MmoommMovementIntent,
   MmoommMovementState,
   MmoommOccupiedEntity,
   MmoommOccupiedSphere,
@@ -27,156 +41,400 @@ export type {
   MmoommSweptBodyContactOptions,
   MmoommVector3
 } from './roomSimulation'
+export type { MmoommMovementCommand, MmoommMovementIntent } from '@teknokomo/mmoomm-contracts/colyseus'
+export type { MmoommRoomState } from './roomSchema'
+export type {
+  PlayCanvasRuntimeRoomCapabilities,
+  PlayCanvasRuntimeRoomClient,
+  PlayCanvasRuntimeRoomContext,
+  PlayCanvasRuntimeRoomIdentityResolver,
+  PlayCanvasRuntimeRoomPolicy
+} from './roomContractSeam'
 
-/** Product-owned lifecycle and simulation policy with no Platformo or database dependencies. */
-export interface MmoommServerRoomPolicyOptions extends MmoommRoomSimulationOptions {
-  readonly roomConfigHash: string | null
-  readonly productVersion: string
-  readonly protocolVersion: number
-  readonly schemaFingerprint: string
-}
-
-export interface MmoommRoomJoinEvent {
-  readonly userId: string | null
-  readonly canControl: boolean
-  readonly shipId: string | null
-}
-
-export interface MmoommRoomShipEvent {
-  readonly userId: string
-  readonly shipId: string
-}
-
-export interface MmoommRoomLeaveEvent extends MmoommRoomShipEvent {
-  readonly removed: boolean
-}
-
-export interface MmoommRoomMessageEvent extends MmoommRoomShipEvent {
-  readonly message: 'intent'
-  readonly intent: MmoommMovementIntent
-}
-
-export interface MmoommServerRoomPolicy {
-  readonly policyVersion: 2
-  onCreate(): void
-  onJoin(event: MmoommRoomJoinEvent): boolean
-  onShipCreated(event: MmoommRoomShipEvent): void
-  onDrop(event: MmoommRoomShipEvent): void
-  onReconnect(event: MmoommRoomShipEvent): boolean
-  onLeave(event: MmoommRoomLeaveEvent): void
-  onMessage(event: MmoommRoomMessageEvent): boolean
-  resolveSpawnPosition(ships: ReadonlyMap<string, MmoommRoomSimulationShipRuntime>): MmoommVector3 | null
-  simulateTick(tick: MmoommRoomSimulationTick): void
-  onDispose(): void
-}
-
+const RECONNECT_WINDOW_SECONDS = 30
+const MAX_MESSAGES_PER_SECOND_PER_CLIENT = 30
+const MAX_QUEUED_INPUTS_PER_SHIP = 32
 const MAX_INPUT_SEQUENCE_WINDOW = 32
 const MAX_SCENE_COORDINATE_ABS = 100000
+const MAX_MESSAGE_TYPE_LENGTH = 64
 
-const isValidIntent = (intent: MmoommMovementIntent): boolean => {
-  if (!intent || typeof intent !== 'object') return false
-  const keys = Object.keys(intent).sort()
-  const allowedKeys =
-    intent.type === 'stop'
-      ? ['seq', 'type']
-      : intent.type === 'move_to_point'
-      ? ['seq', 'target', 'type']
-      : intent.type === 'move_to_object'
-      ? ['objectId', 'seq', 'type']
-      : []
-  if (keys.join(',') !== allowedKeys.join(',')) return false
-  if (intent.type === 'stop') return true
-  if (intent.type === 'move_to_object') return Boolean(intent.objectId && intent.objectId.length <= 128)
-  if (intent.type !== 'move_to_point') return false
-  if (!intent.target || typeof intent.target !== 'object') return false
-  const coordinates = [intent.target.x, intent.target.y, intent.target.z]
-  return (
-    Object.keys(intent.target).length === 3 &&
-    coordinates.every((coordinate) => Number.isFinite(coordinate) && Math.abs(coordinate) <= MAX_SCENE_COORDINATE_ABS)
-  )
+type RoomState = MmoommRoomState
+type RoomRuntime = MmoommRoomSimulationShipRuntime & {
+  ownerUserId: string
+  displayName: string
+  sessions: Set<string>
+}
+type SessionRecord = { client: PlayCanvasRuntimeRoomClient; userId: string | null; shipId: string | null; canControl: boolean }
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
+const isVector = (value: unknown): value is MmoommVector3 =>
+  isRecord(value) && ['x', 'y', 'z'].every((key) => typeof value[key] === 'number' && Number.isFinite(value[key]))
+const vector = (value: unknown, fallback: MmoommVector3): MmoommVector3 => (isVector(value) ? { ...value } : { ...fallback })
+const finite = (value: unknown, fallback: number, minimum = 0): number =>
+  typeof value === 'number' && Number.isFinite(value) && value >= minimum ? value : fallback
+
+const roomVectorSchema = z
+  .object({
+    x: z.number().finite(),
+    y: z.number().finite(),
+    z: z.number().finite()
+  })
+  .strip()
+
+const runtimeSceneSchema = z
+  .object({
+    objects: z
+      .array(
+        z
+          .object({
+            id: z.string().min(1).max(128),
+            role: z.enum(['mesh', 'camera']).optional(),
+            position: roomVectorSchema,
+            scale: roomVectorSchema,
+            selectable: z.boolean().optional()
+          })
+          .strip()
+      )
+      .optional()
+  })
+  .strip()
+
+const roomOptionsSchema = z
+  .object({
+    initialPosition: roomVectorSchema.optional(),
+    targetObjects: z.record(z.string().min(1).max(128), roomVectorSchema).optional(),
+    guardBoxes: z.array(z.object({ center: roomVectorSchema, halfExtents: roomVectorSchema }).strip()).optional(),
+    occupiedSpheres: z
+      .array(
+        z
+          .object({
+            code: z.string().min(1).max(128),
+            position: roomVectorSchema,
+            radius: z.number().finite().nonnegative(),
+            halfExtents: roomVectorSchema.optional(),
+            heading: roomVectorSchema.optional()
+          })
+          .strip()
+      )
+      .optional(),
+    controlledHalfExtents: roomVectorSchema.optional(),
+    spawnSafetyMargin: z.number().finite().optional(),
+    spawnMaxAttempts: z.number().finite().optional(),
+    spawnRingSpacing: z.number().finite().optional(),
+    cruiseSpeed: z.number().finite().optional(),
+    acceleration: z.number().finite().optional(),
+    deceleration: z.number().finite().optional(),
+    arrivalRadius: z.number().finite().optional()
+  })
+  .strip()
+
+const intentFrom = (value: unknown): MmoommMovementIntent | null => {
+  const parsed = mmoommMovementIntentSchema.safeParse(value)
+  if (!parsed.success) return null
+  if (parsed.data.type !== 'move_to_point') return parsed.data
+  const coordinates = [parsed.data.target.x, parsed.data.target.y, parsed.data.target.z]
+  return coordinates.every((coordinate) => Math.abs(coordinate) <= MAX_SCENE_COORDINATE_ABS) ? parsed.data : null
 }
 
-/**
- * Creates a policy scoped to exactly one authoritative MMOOMM room.
- * Platformo performs authentication, transport and access rechecks; this policy
- * owns seat semantics, intent ordering and the authoritative MMOOMM simulation.
- */
-export const createMmoommServerRoomPolicy = (
-  options: MmoommServerRoomPolicyOptions,
-  movementPrimitives: MmoommRoomMovementPrimitives
-): MmoommServerRoomPolicy => {
-  if (!options.productVersion || !Number.isInteger(options.protocolVersion) || options.protocolVersion <= 0 || !options.schemaFingerprint) {
-    throw new Error('MMOOMM_ROOM_POLICY_OPTIONS_INVALID')
+const readRoomOptions = (context: PlayCanvasRuntimeRoomContext): MmoommRoomSimulationOptions => {
+  if (context.productConfiguration !== null && context.productConfiguration !== undefined && !isRecord(context.productConfiguration)) {
+    throw new Error('MMOOMM_ROOM_POLICY_CONFIGURATION_INVALID')
   }
+  const rootConfig = isRecord(context.productConfiguration) ? context.productConfiguration : {}
+  const metadataInput = Object.hasOwn(rootConfig, 'manifestMetadata') ? rootConfig.manifestMetadata : rootConfig
+  const metadata = normalizePlayCanvasRuntimeManifestMetadata(metadataInput)
+  if (
+    (Object.hasOwn(rootConfig, 'manifestMetadata') || (isRecord(metadataInput) && Object.hasOwn(metadataInput, 'productId'))) &&
+    metadata === undefined
+  ) {
+    throw new Error('MMOOMM_ROOM_POLICY_METADATA_INVALID')
+  }
+  const metadataMmoomm = isRecord(metadata?.mmoomm) ? metadata.mmoomm : undefined
+  const productScene = isRecord(metadataMmoomm?.scene) ? metadataMmoomm.scene : undefined
+  const controlledObjectId = typeof productScene?.controlledObjectId === 'string' ? productScene.controlledObjectId : undefined
+  const targetObjectId = typeof productScene?.targetObjectId === 'string' ? productScene.targetObjectId : undefined
+  const productSceneObjects = Array.isArray(productScene?.objects) ? productScene.objects.filter(isRecord) : []
+  const parsedScene = runtimeSceneSchema.safeParse(context.scene ?? {})
+  if (!parsedScene.success) throw new Error('MMOOMM_ROOM_SCENE_INVALID')
+  const rawRoomOptions = Object.hasOwn(rootConfig, 'serverRoomOptions') ? rootConfig.serverRoomOptions : rootConfig
+  const parsedRoomOptions = roomOptionsSchema.safeParse(rawRoomOptions ?? {})
+  if (!parsedRoomOptions.success) throw new Error('MMOOMM_ROOM_POLICY_OPTIONS_INVALID')
+  const config = parsedRoomOptions.data
+  const scene = parsedScene.data
+  const targetObjects: Record<string, MmoommVector3> = {}
+  const guards: MmoommAabbBox[] = productSceneObjects.flatMap((object) => {
+    if (object.guard !== true || !isVector(object.position) || !isVector(object.scale)) return []
+    return [
+      {
+        center: { ...object.position },
+        halfExtents: { x: Math.abs(object.scale.x) / 2, y: Math.abs(object.scale.y) / 2, z: Math.abs(object.scale.z) / 2 }
+      }
+    ]
+  })
+  for (const { center, halfExtents } of config.guardBoxes ?? []) {
+    if (guards.some((guard) => guard.center.x === center.x && guard.center.y === center.y && guard.center.z === center.z)) continue
+    guards.push({ center: { ...center }, halfExtents: { ...halfExtents } })
+  }
+  for (const object of scene.objects ?? []) {
+    if (object.id !== controlledObjectId && object.id !== targetObjectId) {
+      targetObjects[object.id] = { ...object.position }
+    }
+  }
+  for (const [key, value] of Object.entries(config.targetObjects ?? {})) targetObjects[key] = { ...value }
+  const initialPosition = vector(config.initialPosition, { x: 0, y: 0, z: 0 })
+  if (targetObjectId && !targetObjects[targetObjectId]) targetObjects[targetObjectId] = { x: 72, y: 0, z: -48 }
+  return {
+    initialPosition,
+    targetObjects,
+    guardBoxes: guards,
+    occupiedSpheres: (config.occupiedSpheres ?? []).map(({ code, position, radius, halfExtents, heading }) => ({
+      code,
+      position: { ...position },
+      radius,
+      ...(halfExtents !== undefined ? { halfExtents: { ...halfExtents } } : {}),
+      ...(heading !== undefined ? { heading: { ...heading } } : {})
+    })),
+    controlledHalfExtents: vector(config.controlledHalfExtents, { x: 6, y: 2, z: 2 }),
+    spawnSafetyMargin: finite(config.spawnSafetyMargin, 8),
+    spawnMaxAttempts: Math.floor(finite(config.spawnMaxAttempts, 64, 1)),
+    spawnRingSpacing: finite(config.spawnRingSpacing, 24, 1),
+    cruiseSpeed: finite(config.cruiseSpeed, 36, 1),
+    acceleration: finite(config.acceleration, 48, 1),
+    deceleration: finite(config.deceleration, 48, 1),
+    arrivalRadius: finite(config.arrivalRadius, 0.5, 0.1)
+  }
+}
 
-  const simulation = createMmoommRoomSimulation(options, movementPrimitives)
-  const usersByShip = new Map<string, string>()
+const createSchema = (capabilities: PlayCanvasRuntimeRoomCapabilities) =>
+  createMmoommSchemaClasses(capabilities.schema.SchemaBase, capabilities.schema.MapSchemaBase, capabilities.schema.defineTypes)
+
+/** Builds the complete MMOOMM room behavior using only the neutral host contract. */
+export const createMmoommRoomPolicy = (
+  context: PlayCanvasRuntimeRoomContext,
+  capabilities: PlayCanvasRuntimeRoomCapabilities
+): PlayCanvasRuntimeRoomPolicy => {
+  if (
+    context.productId !== MMOOMM_PRODUCT_ID ||
+    context.productVersion !== MMOOMM_PRODUCT_VERSION ||
+    context.protocolVersion !== MMOOMM_PROTOCOL_VERSION ||
+    context.schemaFingerprint !== MMOOMM_SCHEMA_FINGERPRINT
+  ) {
+    throw new Error('MMOOMM_ROOM_POLICY_CONTEXT_INVALID')
+  }
+  const options = readRoomOptions(context)
+  const primitives = createMmoommRoomMovementPrimitives()
+  const simulation = createMmoommRoomSimulation(options, primitives)
+  const schemas = createSchema(capabilities)
+  const state = new schemas.FixedTickSceneState() as RoomState
+  const ships = new Map<string, RoomRuntime>()
   const shipsByUser = new Map<string, string>()
-  const lastSequenceByShip = new Map<string, number>()
+  const sessions = new Map<string, SessionRecord>()
+  const sequenceByShip = new Map<string, number>()
+  const messageWindowBySession = new Map<string, { startedAt: number; count: number }>()
+  const droppedSessions = new Set<string>()
   let disposed = false
 
-  const releaseShip = (shipId: string): void => {
-    const userId = usersByShip.get(shipId)
-    usersByShip.delete(shipId)
-    lastSequenceByShip.delete(shipId)
-    if (userId && shipsByUser.get(userId) === shipId) shipsByUser.delete(userId)
+  const removeShipIfUnused = (shipId: string): void => {
+    const runtime = ships.get(shipId)
+    if (!runtime || runtime.sessions.size > 0) return
+    ships.delete(shipId)
+    if (shipsByUser.get(runtime.ownerUserId) === shipId) shipsByUser.delete(runtime.ownerUserId)
+    state.ships.delete(shipId)
+    sequenceByShip.delete(shipId)
+  }
+
+  const spawnShip = (client: PlayCanvasRuntimeRoomClient): RoomRuntime | null => {
+    if (!client.userId) return null
+    const existingId = shipsByUser.get(client.userId)
+    const existing = existingId ? ships.get(existingId) : undefined
+    if (existing) {
+      existing.reconnectingUntil = null
+      const existingState = state.ships.get(existing.shipId)
+      if (existingState) {
+        existingState.connected = true
+        if (client.displayName?.trim()) existingState.displayName = client.displayName.trim()
+      }
+      return existing
+    }
+    const shipId = `ship:${capabilities.createUuidV7()}`
+    const spawn = simulation.resolveSpawnPosition(ships)
+    if (!spawn) return null
+    const movement = primitives.createStoppedMovementState(spawn)
+    const runtime: RoomRuntime = {
+      shipId,
+      ownerUserId: client.userId,
+      displayName: client.displayName?.trim() || `Player ${ships.size + 1}`,
+      movement,
+      heading: { x: 1, y: 0, z: 0 },
+      currentCommand: { type: 'stop', objectId: '' },
+      inputQueue: [],
+      reconnectingUntil: null,
+      sessions: new Set([client.sessionId])
+    }
+    const ship = new schemas.ShipState()
+    ship.shipId = shipId
+    ship.displayName = runtime.displayName
+    ship.connected = true
+    Object.assign(ship.position, movement.position)
+    Object.assign(ship.velocity, movement.velocity)
+    Object.assign(ship.heading, runtime.heading)
+    Object.assign(ship.target, { x: 0, y: 0, z: 0 })
+    ship.currentCommand = 'stop'
+    ship.currentCommandObjectId = ''
+    ship.lastProcessedInputSeq = 0
+    ship.lastServerTick = state.serverTick
+    ship.hasTarget = false
+    ship.speed = 0
+    ships.set(shipId, runtime)
+    shipsByUser.set(client.userId, shipId)
+    sequenceByShip.set(shipId, 0)
+    state.ships.set(shipId, ship)
+    return runtime
+  }
+
+  const removeSession = (client: PlayCanvasRuntimeRoomClient): void => {
+    const record = sessions.get(client.sessionId)
+    sessions.delete(client.sessionId)
+    messageWindowBySession.delete(client.sessionId)
+    droppedSessions.delete(client.sessionId)
+    if (!record?.shipId) return
+    const runtime = ships.get(record.shipId)
+    runtime?.sessions.delete(client.sessionId)
+    if (runtime && runtime.sessions.size > 0) {
+      runtime.reconnectingUntil = null
+      const ship = state.ships.get(runtime.shipId)
+      if (ship) ship.connected = true
+      return
+    }
+    removeShipIfUnused(record.shipId)
   }
 
   return {
-    policyVersion: 2,
+    policyVersion: 1,
     onCreate() {
       if (disposed) throw new Error('MMOOMM_ROOM_POLICY_DISPOSED')
+      capabilities.setState(state)
     },
-    onJoin(event) {
-      if (disposed) return false
-      if (!event.canControl) return true
-      if (!event.userId) return false
-      const existingShipId = shipsByUser.get(event.userId)
-      return !existingShipId || existingShipId === event.shipId
-    },
-    onShipCreated(event) {
-      if (disposed) throw new Error('MMOOMM_ROOM_POLICY_DISPOSED')
-      const existingShipId = shipsByUser.get(event.userId)
-      if (existingShipId && existingShipId !== event.shipId) {
-        throw new Error('MMOOMM_ROOM_ONE_SHIP_PER_USER')
+    onJoin(client) {
+      if (disposed || !client.sessionId) return false
+      if (client.canControl && !client.userId) return false
+      const runtime = client.canControl ? spawnShip(client) : null
+      if (client.canControl && !runtime) return false
+      if (runtime) runtime.sessions.add(client.sessionId)
+      const record: SessionRecord = { client, userId: client.userId, shipId: runtime?.shipId ?? null, canControl: client.canControl }
+      sessions.set(client.sessionId, record)
+      if (runtime) {
+        client.send('local_ship_assigned', { shipId: runtime.shipId })
       }
-      if (existingShipId === event.shipId) return
-      shipsByUser.set(event.userId, event.shipId)
-      usersByShip.set(event.shipId, event.userId)
-      lastSequenceByShip.set(event.shipId, 0)
-    },
-    onDrop() {
-      // A dropped seat stays reserved until Platformo finalizes onLeave.
-    },
-    onReconnect(event) {
-      return !disposed && shipsByUser.get(event.userId) === event.shipId
-    },
-    onLeave(event) {
-      if (event.removed) releaseShip(event.shipId)
-    },
-    onMessage(event) {
-      if (disposed || shipsByUser.get(event.userId) !== event.shipId || !isValidIntent(event.intent)) return false
-      if (!Number.isInteger(event.intent.seq) || event.intent.seq <= 0 || event.intent.seq > 2147483647) return false
-      const previousSequence = lastSequenceByShip.get(event.shipId) ?? 0
-      if (event.intent.seq <= previousSequence || event.intent.seq > previousSequence + MAX_INPUT_SEQUENCE_WINDOW) {
-        return false
-      }
-      lastSequenceByShip.set(event.shipId, event.intent.seq)
       return true
     },
-    resolveSpawnPosition(ships) {
-      return disposed ? null : simulation.resolveSpawnPosition(ships)
+    async onDrop(client) {
+      if (disposed || droppedSessions.has(client.sessionId)) return
+      droppedSessions.add(client.sessionId)
+      const record = sessions.get(client.sessionId)
+      const runtime = record?.shipId ? ships.get(record.shipId) : undefined
+      if (runtime) {
+        runtime.sessions.delete(client.sessionId)
+        if (runtime.sessions.size === 0) {
+          runtime.reconnectingUntil = capabilities.now() + RECONNECT_WINDOW_SECONDS * 1000
+          const ship = state.ships.get(runtime.shipId)
+          if (ship) ship.connected = false
+        }
+      }
+      try {
+        await capabilities.allowReconnection(client, RECONNECT_WINDOW_SECONDS)
+      } catch {
+        removeSession(client)
+      }
     },
-    simulateTick(tick) {
-      if (!disposed) simulation.simulateTick(tick)
+    onReconnect(client) {
+      if (disposed) return false
+      const record = sessions.get(client.sessionId)
+      if (!record || record.userId !== client.userId || record.canControl !== client.canControl) return false
+      if (!record.shipId) return true
+      const runtime = ships.get(record.shipId)
+      if (!runtime || runtime.ownerUserId !== client.userId) return false
+      if (runtime.reconnectingUntil !== null && runtime.reconnectingUntil < capabilities.now()) {
+        removeSession(client)
+        return false
+      }
+      record.client = client
+      droppedSessions.delete(client.sessionId)
+      runtime.reconnectingUntil = null
+      runtime.sessions.add(client.sessionId)
+      const ship = state.ships.get(runtime.shipId)
+      if (ship) ship.connected = true
+      client.send('local_ship_assigned', { shipId: runtime.shipId })
+      return true
+    },
+    onLeave(client, _consented) {
+      removeSession(client)
+    },
+    onMessage(client, messageType, payload) {
+      if (disposed || typeof messageType !== 'string' || messageType.length === 0 || messageType.length > MAX_MESSAGE_TYPE_LENGTH) return
+      const now = capabilities.now()
+      const window = messageWindowBySession.get(client.sessionId)
+      if (!window || now - window.startedAt >= 1000 || now < window.startedAt) {
+        messageWindowBySession.set(client.sessionId, { startedAt: now, count: 1 })
+      } else {
+        if (window.count >= MAX_MESSAGES_PER_SECOND_PER_CLIENT) return
+        window.count += 1
+      }
+      if (messageType === 'identify_local_ship') {
+        const record = sessions.get(client.sessionId)
+        if (record?.shipId) client.send('local_ship_assigned', { shipId: record.shipId })
+        return
+      }
+      if (messageType !== 'intent') return
+      const record = sessions.get(client.sessionId)
+      if (!record?.canControl || !record.shipId || record.userId !== client.userId || !client.canControl) return
+      const runtime = ships.get(record.shipId)
+      if (!runtime || runtime.ownerUserId !== client.userId) return
+      const intent = intentFrom(payload)
+      if (!intent || !Number.isInteger(intent.seq) || intent.seq <= 0 || intent.seq > 2147483647) return
+      const previousSequence = sequenceByShip.get(runtime.shipId) ?? 0
+      if (intent.seq <= previousSequence || intent.seq > previousSequence + MAX_INPUT_SEQUENCE_WINDOW) return
+      sequenceByShip.set(runtime.shipId, intent.seq)
+      if (runtime.inputQueue.length >= MAX_QUEUED_INPUTS_PER_SHIP) runtime.inputQueue.shift()
+      runtime.inputQueue.push(intent)
+    },
+    onTick(deltaMs) {
+      if (disposed || !Number.isFinite(deltaMs)) return
+      simulation.simulateTick({ ships, state, deltaMs: Math.max(0, deltaMs) })
     },
     onDispose() {
       if (disposed) return
       disposed = true
-      for (const shipId of usersByShip.keys()) releaseShip(shipId)
-      usersByShip.clear()
+      for (const sessionId of [...sessions.keys()]) {
+        const record = sessions.get(sessionId)
+        if (record) removeSession(record.client)
+      }
+      ships.clear()
       shipsByUser.clear()
-      lastSequenceByShip.clear()
+      sessions.clear()
+      sequenceByShip.clear()
+      messageWindowBySession.clear()
+      droppedSessions.clear()
+    },
+    resolveParticipantContext(userId) {
+      const shipId = shipsByUser.get(userId)
+      const runtime = shipId ? ships.get(shipId) : undefined
+      if (!runtime) return null
+      return {
+        position: { ...runtime.movement.position },
+        stations: Object.entries(options.targetObjects).map(([id, position]) => ({ id, position: { ...position } }))
+      }
     }
   }
+}
+
+export const createRoomPolicy = createMmoommRoomPolicy
+
+/** Preserves MMOOMM room sharing while excluding volatile asteroid collider state from identity. */
+export const resolveRoomIdentityConfiguration = (productConfiguration: unknown): unknown => {
+  if (!isRecord(productConfiguration) || !isRecord(productConfiguration.serverRoomOptions)) return productConfiguration
+  const serverRoomOptions = Object.fromEntries(
+    Object.entries(productConfiguration.serverRoomOptions).filter(([key]) => key !== 'occupiedSpheres')
+  )
+  return { ...productConfiguration, serverRoomOptions }
 }

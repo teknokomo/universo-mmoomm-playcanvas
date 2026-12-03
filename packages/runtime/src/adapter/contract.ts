@@ -4,7 +4,6 @@ import type {
   PlayCanvasHostAdapter,
   PlayCanvasHostAdapterContext,
   PlayCanvasHostAdapterMount,
-  PlayCanvasHostIntent,
   PlayCanvasVector3Like
 } from '@teknokomo/platformo-react-contracts/playcanvas/host'
 import type { MmoommParticipantSummary, MmoommRealtimeStatus } from '../realtime/contract.js'
@@ -20,7 +19,6 @@ export interface MmoommRuntimeSceneConfig {
 export type MmoommPlayCanvasAdapter = PlayCanvasHostAdapter<HTMLCanvasElement, HTMLDivElement>
 export type MmoommPlayCanvasAdapterContext = PlayCanvasHostAdapterContext<HTMLCanvasElement, HTMLDivElement>
 export type MmoommPlayCanvasAdapterMount = PlayCanvasHostAdapterMount
-export type MmoommMovementIntent = PlayCanvasHostIntent
 export type MmoommVector3 = PlayCanvasVector3Like
 export type MmoommCanvasPickResult = CanvasPickResult
 

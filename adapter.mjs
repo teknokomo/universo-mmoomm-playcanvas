@@ -1,7 +1,10 @@
 import { createMmoommSchemaClasses } from './packages/contracts/dist/esm/colyseus/schema.js'
 import { MMOOMM_RUNTIME_ADAPTER_MANIFEST } from './packages/contracts/dist/esm/colyseus/protocol.js'
-import { normalizePlayCanvasRuntimeManifestMetadata } from './packages/contracts/dist/esm/playcanvas/mmoommRuntimeMetadata.js'
-import { createMmoommServerRoomPolicy } from './packages/server-policy/dist/esm/roomPolicy.js'
+import {
+  normalizePlayCanvasRuntimeManifestMetadata,
+  resolveRuntimeSceneConfig
+} from './packages/contracts/dist/esm/playcanvas/mmoommRuntimeMetadata.js'
+import { createMmoommRoomPolicy, resolveRoomIdentityConfiguration } from './packages/server-policy/dist/esm/roomPolicy.js'
 import { createRequire } from 'node:module'
 
 const require = createRequire(import.meta.url)
@@ -20,9 +23,11 @@ export function createProductRuntimeAdapter() {
     },
     policyVersion: 1,
     normalizePlayCanvasRuntimeManifestMetadata,
+    resolveRuntimeSceneConfig,
+    resolveRoomIdentityConfiguration,
     createSchemaClasses: createMmoommSchemaClasses,
-    createRoomPolicy(context) {
-      return createMmoommServerRoomPolicy(context.roomOptions, context.movementPrimitives)
+    createRoomPolicy(context, capabilities) {
+      return createMmoommRoomPolicy(context, capabilities)
     }
   }
 }

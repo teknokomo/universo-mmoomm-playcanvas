@@ -21,7 +21,7 @@ export interface MmoommMiningEffectDetail {
 }
 export type MmoommControlCanvas = HTMLCanvasElement & {
     __playcanvasMoveToTarget?: (target: MmoommVector3 | null, objectId?: string) => void;
-    __playcanvasPickAt?: (clientX: number, clientY: number, includeFlightPlane: boolean) => {
+    __playcanvasPickAt?: (clientX: number, clientY: number, includePlane: boolean) => {
         point: MmoommVector3;
         objectId?: string;
     } | null;

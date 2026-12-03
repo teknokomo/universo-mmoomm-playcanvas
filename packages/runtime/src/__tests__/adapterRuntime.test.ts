@@ -1,7 +1,11 @@
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMmoommPlayCanvasAdapter, createMmoommVisualLabAdapter } from '../adapter/runtime.js'
 import type { MmoommPlayCanvasRuntimeOptions } from '../adapter/contract.js'
 import type { MmoommVisualLabScene } from '@teknokomo/mmoomm-playcanvas/contracts'
+
+const { connectMmoommRealtimeMock } = vi.hoisted(() => ({ connectMmoommRealtimeMock: vi.fn() }))
+
+vi.mock('../realtime/connect.js', () => ({ connectMmoommRealtime: connectMmoommRealtimeMock }))
 
 vi.mock('playcanvas', () => {
   class Color {
@@ -126,6 +130,15 @@ const visualLabScene: MmoommVisualLabScene = {
   ]
 }
 
+beforeEach(() => {
+  connectMmoommRealtimeMock.mockReset()
+  connectMmoommRealtimeMock.mockImplementation((options: { canvas: HTMLCanvasElement; onRealtimeStatus?: (status: string) => void }) => {
+    options.canvas.dataset.realtimeStatus = 'unavailable'
+    options.onRealtimeStatus?.('unavailable')
+    return { ready: Promise.resolve(), getRoom: () => null, dispose: vi.fn() }
+  })
+})
+
 describe('product PlayCanvas host adapters', () => {
   it('mounts MMOOMM into the supplied host app and clears its canvas bridge on disposal', async () => {
     const canvas = createCanvas()
@@ -143,6 +156,33 @@ describe('product PlayCanvas host adapters', () => {
     mount.dispose?.()
 
     expect((canvas as HTMLCanvasElement & { __playcanvasMoveToTarget?: unknown }).__playcanvasMoveToTarget).toBeUndefined()
+  })
+
+  it('routes only validated product movement messages through the generic host bridge', async () => {
+    const room = { send: vi.fn() }
+    connectMmoommRealtimeMock.mockImplementationOnce(
+      (options: { canvas: HTMLCanvasElement; localShipIdRef: { current: string | null }; onRealtimeStatus?: (status: string) => void }) => {
+        options.canvas.dataset.realtimeStatus = 'connected'
+        options.localShipIdRef.current = 'ship:019ccefc-2f7b-7b36-82f4-85cdb1312201'
+        options.onRealtimeStatus?.('connected')
+        return { ready: Promise.resolve(), getRoom: () => room, dispose: vi.fn() }
+      }
+    )
+
+    const canvas = createCanvas()
+    const adapter = createMmoommPlayCanvasAdapter({ ...baseRuntimeOptions, canControlScene: true })
+    const mount = adapter.mount({ app: createApp(), canvas, container: {} as HTMLDivElement })
+    await mount.ready
+
+    expect(mount.hostBridge?.sendMessage('admin', { deleteAll: true })).toBe(false)
+    expect(mount.hostBridge?.sendMessage('intent', { type: 'stop', seq: 1 })).toBe(false)
+    expect(mount.hostBridge?.sendMessage('intent', { type: 'move_to_point', target: { x: 5, y: 0, z: 0 }, extra: true })).toBe(false)
+    expect(mount.hostBridge?.sendMessage('intent', { type: 'move_to_point', target: { x: 5, y: 0, z: 0 } })).toBe(true)
+    expect(mount.hostBridge?.sendMessage('intent', { type: 'move_to_object', objectId: ' station ' })).toBe(true)
+
+    expect(room.send).toHaveBeenNthCalledWith(1, 'intent', { type: 'move_to_point', target: { x: 5, y: 0, z: 0 }, seq: 1 })
+    expect(room.send).toHaveBeenNthCalledWith(2, 'intent', { type: 'move_to_object', objectId: 'station', seq: 2 })
+    mount.dispose?.()
   })
 
   it('mounts Visual Linkup in the host app and delegates camera input without owning app lifecycle', () => {

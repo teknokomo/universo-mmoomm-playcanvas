@@ -11,6 +11,8 @@ import { BROWSER_ADAPTER_ABI_VERSION, PLAYCANVAS_HOST_CONTRACT_VERSION } from '@
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const browserArtifactPath = path.join(repoRoot, 'packages/runtime/dist/browser/adapter.js')
 const require = createRequire(import.meta.url)
+const runtimeRequire = createRequire(path.join(repoRoot, 'packages/runtime/package.json'))
+const { mmoommVisualLabSceneSchema } = runtimeRequire('@teknokomo/mmoomm-contracts/playcanvas')
 const sha256 = (input) => createHash('sha256').update(input).digest('hex')
 
 const browserArtifactText = await readFile(browserArtifactPath, 'utf8')
@@ -113,6 +115,7 @@ test('browser descriptor matches the Node adapter manifest and the server descri
 test('browser adapter exposes metadata normalization and a host contract factory', () => {
   const browserAdapter = browserAdapterModule.createBrowserProductRuntimeAdapter({})
   const metadata = {
+    productId: 'universo-mmoomm',
     generatedFrom: 'playcanvasProjectStorageModel',
     sourceProjectChecksum: 'a'.repeat(64),
     mmoomm: {
@@ -148,6 +151,9 @@ test('browser host adapter consumes the engine namespace supplied by the host', 
 
   assert.equal(canvas.dataset.realtimeStatus, 'unavailable')
   assert.equal(mount.entities.get('controlled') instanceof Entity, true)
+  assert.equal(typeof mount.hostBridge?.sendMessage, 'function')
+  assert.equal(typeof mount.hostBridge?.pickAt, 'function')
+  assert.equal(Object.hasOwn(mount.hostBridge ?? {}, 'sendIntent'), false)
   mount.dispose()
 })
 
@@ -158,7 +164,18 @@ test('browser host adapter selects the Visual Linkup runtime for a published vis
     projectRole: 'visual-linkup-lab',
     variantCount: 1,
     objectTypes: ['ship'],
-    variants: [{ index: 1, slug: 'white-link-halo', title: 'White Link Halo', family: 'softWhiteLinkup' }],
+    variants: [
+      {
+        index: 1,
+        slug: 'white-link-halo',
+        title: 'White Link Halo',
+        family: 'softWhiteLinkup',
+        fogDensity: 0.014,
+        coreOpacity: 0.68,
+        glowOpacity: 0.12,
+        shellScale: 1.06
+      }
+    ],
     sceneFog: { type: 'exp2', color: [0.045, 0.055, 0.08], density: 0.014 },
     objects: [
       {
@@ -177,6 +194,7 @@ test('browser host adapter selects the Visual Linkup runtime for a published vis
       }
     ]
   }
+  assert.deepEqual(mmoommVisualLabSceneSchema.parse(visualLabScene), visualLabScene)
   const hostAdapter = browserAdapter.createHostAdapter({
     apiBaseUrl: '/api/v1',
     canControlScene: false,
@@ -192,6 +210,9 @@ test('browser host adapter selects the Visual Linkup runtime for a published vis
 
   assert.equal(canvas.dataset.runtimeSceneMode, 'visual_lab')
   assert.equal(canvas.dataset.visualLabObjectCount, '1')
-  assert.equal(canvas.dataset.runtimeModuleExecuted, 'true')
+  assert.equal(
+    app.root.children.some((entity) => entity.name === visualLabScene.objects[0].name),
+    true
+  )
   mount.dispose()
 })

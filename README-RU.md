@@ -41,7 +41,7 @@ Packed root artifact предоставляет `mmoomm-generator`. По умо�
 
 ## Runtime adapter
 
-Root package экспортирует нейтральный `createProductRuntimeAdapter` с `policyVersion: 1`. Он объединяет prebuilt product Schema classes с `createMmoommServerRoomPolicy`; policy владеет ship seats, reconnect reservation и проверкой порядка intents без импорта Platformo, БД или транспорта. Platformo загружает adapter через trusted Node-side boundary и проверяет точные product id/version, policy version, Colyseus protocol version и Schema fingerprint до регистрации. Несовместимый, изменённый или частично настроенный adapter завершается fail-closed.
+Root package экспортирует `createProductRuntimeAdapter` с `policyVersion: 1`. Фабрика `createRoomPolicy(context, capabilities)` передаёт product policy проверенный контекст комнаты и предоставленные host возможности: UUIDv7, время, Schema constructors, отправку и переподключение транспорта и обновление состояния. MMOOMM владеет своей Schema, связью player и ship, spawn и movement, именами и проверкой продуктовых сообщений, fixed-tick simulation, поведением reconnect/drop и непрозрачной проекцией контекста участника для economy-кода. Flight tuning читается из `productConfiguration`; нейтральный scene DTO содержит только объекты сцены и идентификаторы выбора. Policy обменивается данными через общие именованные сообщения с непрозрачными payload и напрямую не импортирует Platformo, его БД или Colyseus. Platformo загружает adapter через доверенную границу и до регистрации проверяет точные product id, product version, policy version, protocol version и Schema fingerprint. Отсутствующий, несовместимый, изменённый или частично настроенный adapter завершается fail-closed.
 
 ## Git delivery
 

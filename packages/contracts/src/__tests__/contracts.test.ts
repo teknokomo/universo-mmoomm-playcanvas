@@ -18,14 +18,27 @@ import {
   assertMmoommCompatibleHandshake,
   createMmoommSchemaClasses,
   createMmoommSchemaAdapter,
+  MMOOMM_PRODUCT_ID,
   MMOOMM_PROTOCOL_VERSION,
   MMOOMM_SCHEMA_FINGERPRINT,
   MmoommCompatibilityError
 } from '../colyseus'
+import { mmoommMovementCommandSchema, mmoommMovementIntentSchema } from '../colyseus/movement'
 
 const uuidV7 = '019f47f2-5c42-7c9a-8f11-9f64a8c2d913'
 
 describe('MMOOMM product contracts', () => {
+  it('validates product-owned movement commands and sequenced intents strictly', () => {
+    const command = { type: 'move_to_point', target: { x: 1, y: 0, z: -1 } }
+    expect(mmoommMovementCommandSchema.safeParse(command).success).toBe(true)
+    expect(mmoommMovementIntentSchema.safeParse({ ...command, seq: 1 }).success).toBe(true)
+    expect(mmoommMovementCommandSchema.safeParse({ type: 'stop', seq: 1 }).success).toBe(false)
+    expect(mmoommMovementCommandSchema.safeParse({ type: 'move_to_point', target: { x: Infinity, y: 0, z: 0 } }).success).toBe(false)
+    expect(mmoommMovementCommandSchema.safeParse({ type: 'move_to_object', objectId: '  ' }).success).toBe(false)
+    expect(mmoommMovementIntentSchema.safeParse({ type: 'stop', seq: 0 }).success).toBe(false)
+    expect(mmoommMovementIntentSchema.safeParse({ type: 'stop', seq: 1, userId: 'spoofed' }).success).toBe(false)
+  })
+
   it('accepts only UUID v7 identifiers', () => {
     expect(economyUuidV7Schema.safeParse(uuidV7).success).toBe(true)
     expect(economyUuidV7Schema.safeParse('019f47f2-5c42-4c9a-8f11-9f64a8c2d913').success).toBe(false)
@@ -99,6 +112,7 @@ describe('MMOOMM product contracts', () => {
   it('keeps only safe PlayCanvas runtime manifest metadata and canonical MMOOMM fields', () => {
     const secret = 'secret-like-token-456'
     const normalized = normalizePlayCanvasRuntimeManifestMetadata({
+      productId: MMOOMM_PRODUCT_ID,
       generatedFrom: 'playcanvasProjectStorageModel',
       sourceProjectChecksum: 'a'.repeat(64),
       privateKey: secret,
@@ -166,6 +180,7 @@ describe('MMOOMM product contracts', () => {
     })
 
     expect(normalized).toEqual({
+      productId: MMOOMM_PRODUCT_ID,
       generatedFrom: 'playcanvasProjectStorageModel',
       sourceProjectChecksum: 'a'.repeat(64),
       mmoomm: {
@@ -223,6 +238,21 @@ describe('MMOOMM product contracts', () => {
 
   it('fails closed when known runtime metadata fields are malformed', () => {
     expect(normalizePlayCanvasRuntimeManifestMetadata({ generatedFrom: 42 })).toBeUndefined()
+    expect(
+      normalizePlayCanvasRuntimeManifestMetadata({
+        generatedFrom: 'playcanvasProjectStorageModel',
+        sourceProjectChecksum: 'a'.repeat(64),
+        mmoomm: { scene: { controlledObjectId: 'ship' } }
+      })
+    ).toBeUndefined()
+    expect(
+      normalizePlayCanvasRuntimeManifestMetadata({
+        productId: 'another-product',
+        generatedFrom: 'playcanvasProjectStorageModel',
+        sourceProjectChecksum: 'a'.repeat(64),
+        mmoomm: { scene: { controlledObjectId: 'ship' } }
+      })
+    ).toBeUndefined()
     expect(
       normalizePlayCanvasRuntimeManifestMetadata({
         generatedFrom: 'sk_live_secret_like_generated_from',

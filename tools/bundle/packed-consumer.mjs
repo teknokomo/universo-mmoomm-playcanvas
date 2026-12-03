@@ -42,16 +42,22 @@ const main = async () => {
   const temporaryRoot = await mkdtemp(path.join(os.tmpdir(), 'mmoomm-packed-consumer-'))
   try {
     const packDirectory = path.join(temporaryRoot, 'pack')
+    const contractsPackDirectory = path.join(temporaryRoot, 'contracts-pack')
     const consumerRoot = path.join(temporaryRoot, 'consumer')
     const productRoot = path.join(temporaryRoot, 'write-back-product')
     await mkdir(packDirectory)
+    await mkdir(contractsPackDirectory)
     await mkdir(consumerRoot)
 
     run('pnpm', ['build'], repoRoot)
     run('pnpm', ['pack', '--pack-destination', packDirectory], repoRoot)
+    run('pnpm', ['pack', '--pack-destination', contractsPackDirectory], path.join(repoRoot, 'packages', 'contracts'))
     const archiveName = (await readdir(packDirectory)).find((name) => name.endsWith('.tgz'))
     assert.ok(archiveName, 'pnpm pack must create a product tarball')
     const tarball = path.join(packDirectory, archiveName)
+    const contractsArchiveName = (await readdir(contractsPackDirectory)).find((name) => name.endsWith('.tgz'))
+    assert.ok(contractsArchiveName, 'pnpm pack must create a product contracts tarball')
+    const contractsTarball = path.join(contractsPackDirectory, contractsArchiveName)
     await writeFile(
       path.join(consumerRoot, 'package.json'),
       `${JSON.stringify(
@@ -65,7 +71,7 @@ const main = async () => {
             '@colyseus/better-call': '1.3.4',
             '@colyseus/schema': '4.0.31',
             '@teknokomo/platformo-react-contracts':
-              'git+https://github.com/teknokomo/universo-platformo-react-contracts.git#f7cbbaef0333c6e8344c17dbe1c0fd6f73130119',
+              'git+https://github.com/teknokomo/universo-platformo-react-contracts.git#fee6bd59f8c6719b9f9cf6efe1e70a5f722ddb5e',
             [packageName]: `file:${tarball}`,
             zod: '4.6.7'
           }
@@ -73,6 +79,10 @@ const main = async () => {
         null,
         2
       )}\n`
+    )
+    await writeFile(
+      path.join(consumerRoot, 'pnpm-workspace.yaml'),
+      `overrides:\n  '@teknokomo/mmoomm-contracts': ${JSON.stringify(`file:${contractsTarball}`)}\n`
     )
     run('pnpm', ['install', '--ignore-scripts', '--no-frozen-lockfile', '--reporter=append-only'], consumerRoot)
 

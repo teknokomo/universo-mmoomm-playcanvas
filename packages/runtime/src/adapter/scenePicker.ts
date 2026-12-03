@@ -42,7 +42,7 @@ const intersectAabb = (origin: pc.Vec3, direction: pc.Vec3, center: MmoommVector
 }
 
 export const createMmoommScenePicker = (options: ScenePickerOptions) => {
-  const pickAt = (clientX: number, clientY: number, includeFlightPlane: boolean): MmoommCanvasPickResult | null => {
+  const pickAt = (clientX: number, clientY: number, includePlane: boolean): MmoommCanvasPickResult | null => {
     if (!Number.isFinite(clientX) || !Number.isFinite(clientY)) return null
     const ray = options.resolveCameraRay(clientX, clientY)
     if (!ray) return null
@@ -61,7 +61,7 @@ export const createMmoommScenePicker = (options: ScenePickerOptions) => {
       const object = options.sceneObjects.find((item) => item.id === selected?.objectId)
       return object ? { objectId: object.id, point: { ...object.position } } : null
     }
-    if (!includeFlightPlane) return null
+    if (!includePlane) return null
 
     const controlledPosition = options.resolveControlledPosition()
     if (!controlledPosition) return null

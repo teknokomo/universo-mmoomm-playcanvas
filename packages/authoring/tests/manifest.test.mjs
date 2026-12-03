@@ -11,12 +11,18 @@ test('authoring declares the fixed-revision neutral extension SDK peer', async (
   assert.equal(manifest.peerDependenciesMeta, undefined)
   assert.equal(manifest.dependencies?.['@teknokomo/platformo-react-contracts'], undefined)
   const root = JSON.parse(await readFile(new URL('../../../package.json', import.meta.url), 'utf8'))
+  assert.equal(root.dependencies['@teknokomo/mmoomm-contracts'], 'workspace:*')
   assert.equal(root.peerDependencies['@teknokomo/platformo-react-contracts'], '0.1.0')
   assert.equal(root.dependencies?.['@teknokomo/platformo-react-contracts'], undefined)
   assert.equal(
     root.devDependencies['@teknokomo/platformo-react-contracts'],
-    'git+https://github.com/teknokomo/universo-platformo-react-contracts.git#f7cbbaef0333c6e8344c17dbe1c0fd6f73130119'
+    'git+https://github.com/teknokomo/universo-platformo-react-contracts.git#fee6bd59f8c6719b9f9cf6efe1e70a5f722ddb5e'
   )
+  for (const packageName of ['runtime', 'server-policy']) {
+    const productPackage = JSON.parse(await readFile(new URL(`../../${packageName}/package.json`, import.meta.url), 'utf8'))
+    assert.equal(productPackage.dependencies['@teknokomo/mmoomm-contracts'], 'workspace:*')
+    assert.equal(productPackage.devDependencies['@teknokomo/mmoomm-contracts'], undefined)
+  }
   const workspace = await readFile(new URL('../../../pnpm-workspace.yaml', import.meta.url), 'utf8')
   assert.doesNotMatch(workspace, /@universo-react\/extension-sdk/u)
   assert.match(workspace, /autoInstallPeers: false/u)
@@ -49,6 +55,7 @@ test('both project manifests hash their canonical scene and source files', async
 
 test('canonical scenes preserve native bindings and Visual Linkup Lab geometry without scripts', async () => {
   const authoring = JSON.parse(await readFile(new URL('../projects/mmoomm-authoring/scenes/main-scene.json', import.meta.url), 'utf8'))
+  assert.equal(authoring.metadata.productId, 'universo-mmoomm')
   const ship = authoring.entities.find((entity) => entity.name === 'MMOOMM Ship')
   const camera = authoring.entities.find((entity) => entity.name === 'MMOOMM Follow Camera')
   assert.deepEqual(ship.components.script.order, ['flightControl', 'remoteShips'])
@@ -58,6 +65,7 @@ test('canonical scenes preserve native bindings and Visual Linkup Lab geometry w
   assert.equal(ship.components.script.scripts.flightControl.enabled, true)
 
   const visual = JSON.parse(await readFile(new URL('../projects/visual-linkup-lab/scenes/main-scene.json', import.meta.url), 'utf8'))
+  assert.equal(visual.metadata.productId, 'universo-mmoomm')
   assert.equal(visual.entities.length, 148)
   assert.equal(visual.assets.length, 144)
   assert.equal(visual.metadata.mmoomm.visualLab.variantCount, 16)

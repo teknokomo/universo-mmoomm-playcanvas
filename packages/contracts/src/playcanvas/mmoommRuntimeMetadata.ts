@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { MMOOMM_PRODUCT_ID } from '../colyseus/protocol'
 
 export const MMOOMM_VISUAL_LAB_MAX_OBJECTS = 128
 export const MMOOMM_VISUAL_LAB_MAX_LOW_POLY_BANDS = 16
@@ -135,6 +136,7 @@ export const normalizeMmoommRuntimeMetadata = (value: unknown): MmoommRuntimeMet
 
 const playCanvasRuntimeManifestMetadataSchema = z
   .object({
+    productId: z.literal(MMOOMM_PRODUCT_ID),
     generatedFrom: z.literal('playcanvasProjectStorageModel').optional(),
     sourceProjectChecksum: z
       .string()
@@ -149,9 +151,32 @@ export const normalizePlayCanvasRuntimeManifestMetadata = (value: unknown): Reco
   if (!parsed.success) return undefined
 
   const normalized: Record<string, unknown> = {}
+  normalized.productId = parsed.data.productId
   if (parsed.data.generatedFrom !== undefined) normalized.generatedFrom = parsed.data.generatedFrom
   if (parsed.data.sourceProjectChecksum !== undefined) normalized.sourceProjectChecksum = parsed.data.sourceProjectChecksum
   const mmoomm = parsed.data.mmoomm ? normalizeMmoommRuntimeMetadata(parsed.data.mmoomm) : null
   if (mmoomm) normalized.mmoomm = mmoomm
   return Object.keys(normalized).length > 0 ? normalized : undefined
+}
+
+export const resolveRuntimeSceneConfig = (metadata: unknown) => {
+  const parsed = playCanvasRuntimeManifestMetadataSchema.safeParse(metadata)
+  if (!parsed.success) return undefined
+
+  const scene = parsed.data.mmoomm?.scene
+  if (!scene) return undefined
+
+  return {
+    ...(scene.objects !== undefined
+      ? {
+          objects: scene.objects.map(({ id, role, position, scale, selectable }) => ({
+            id,
+            ...(role !== undefined ? { role } : {}),
+            position: { x: position.x, y: position.y, z: position.z },
+            scale: { x: scale.x, y: scale.y, z: scale.z },
+            ...(selectable !== undefined ? { selectable } : {})
+          }))
+        }
+      : {})
+  }
 }

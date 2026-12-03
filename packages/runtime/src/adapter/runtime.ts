@@ -1,9 +1,6 @@
 import * as pc from 'playcanvas'
-import {
-  PLAYCANVAS_HOST_CONTRACT_VERSION,
-  type PlayCanvasHostBridge,
-  type PlayCanvasHostIntent
-} from '@teknokomo/platformo-react-contracts/playcanvas/host'
+import { PLAYCANVAS_HOST_CONTRACT_VERSION, type PlayCanvasHostBridge } from '@teknokomo/platformo-react-contracts/playcanvas/host'
+import { mmoommMovementCommandSchema, type MmoommMovementCommand } from '@teknokomo/mmoomm-contracts/colyseus'
 import {
   createMmoommMoveToObjectIntent,
   createMmoommMoveToPointIntent,
@@ -181,7 +178,7 @@ export const createMmoommPlayCanvasAdapter = (options: MmoommPlayCanvasRuntimeOp
       mining.update(updateDt)
     }
 
-    const dispatchHostIntent = (intent: PlayCanvasHostIntent): number | null => {
+    const dispatchHostIntent = (intent: MmoommMovementCommand): number | null => {
       const room = realtime.getRoom()
       const currentRealtimeStatus = (canvas.dataset.realtimeStatus as RealtimeStatus | undefined) ?? 'connecting'
       if (!room || !localShipIdRef.current || !isRealtimeMovementEnabled(currentRealtimeStatus, canControlScene)) {
@@ -268,7 +265,7 @@ export const createMmoommPlayCanvasAdapter = (options: MmoommPlayCanvasRuntimeOp
     }
 
     ;(canvas as PlayCanvasControlCanvas).__playcanvasMoveToTarget = (target, objectId) => {
-      const intent: PlayCanvasHostIntent = !target
+      const intent: MmoommMovementCommand = !target
         ? { type: 'stop' }
         : typeof objectId === 'string' && objectId.trim()
         ? { type: 'move_to_object', objectId: objectId.trim() }
@@ -285,7 +282,11 @@ export const createMmoommPlayCanvasAdapter = (options: MmoommPlayCanvasRuntimeOp
         remote: Number.isInteger(remote) && remote >= 0 ? remote : 0
       }
     }
-    const sendIntent = (intent: PlayCanvasHostIntent): boolean => dispatchHostIntent(intent) !== null
+    const sendMessage = (messageType: string, payload?: unknown): boolean => {
+      if (messageType !== 'intent') return false
+      const parsed = mmoommMovementCommandSchema.safeParse(payload)
+      return parsed.success && dispatchHostIntent(parsed.data) !== null
+    }
     const handleCameraControl = (detail: string): void => {
       const cameraApi = resolveFollowCameraApi()
       if (!cameraApi) return
@@ -323,7 +324,7 @@ export const createMmoommPlayCanvasAdapter = (options: MmoommPlayCanvasRuntimeOp
     })
 
     const hostBridge: PlayCanvasHostBridge = {
-      sendIntent,
+      sendMessage,
       pickAt,
       getParticipants
     }

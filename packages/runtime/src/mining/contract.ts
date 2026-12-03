@@ -29,7 +29,7 @@ export type MmoommControlCanvas = HTMLCanvasElement & {
   __playcanvasPickAt?: (
     clientX: number,
     clientY: number,
-    includeFlightPlane: boolean
+    includePlane: boolean
   ) => {
     point: MmoommVector3
     objectId?: string

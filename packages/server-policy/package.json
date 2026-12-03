@@ -38,8 +38,12 @@
     "lint": "eslint src",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
-  "devDependencies": {
+  "dependencies": {
     "@teknokomo/mmoomm-contracts": "workspace:*",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@teknokomo/platformo-react-contracts": "git+https://github.com/teknokomo/universo-platformo-react-contracts.git#fee6bd59f8c6719b9f9cf6efe1e70a5f722ddb5e",
     "typescript": "^5.8.3",
     "vitest": "^4.1.6"
   },

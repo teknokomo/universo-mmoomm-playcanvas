@@ -20,3 +20,5 @@ The root product package exposes this runtime as `@teknokomo/mmoomm-playcanvas/r
 The runtime build also emits the self-contained ESM artifact at `packages/runtime/dist/browser/adapter.js`. It exports `descriptor`, `createHostAdapter`, and `createBrowserProductRuntimeAdapter(capabilities)`. The browser adapter receives the host-owned PlayCanvas namespace as `context.engine`; multiplayer hosts may provide their `Client` constructor through `capabilities.Client` (or a synchronous `capabilities.createClient` factory).
 
 The browser adapter descriptor carries `adapterAbiVersion`, `productId`, `productVersion`, `protocolVersion`, and `schemaFingerprint`. The server-side product adapter adds the exact bundle SHA-256 as its `artifactHash`; the browser descriptor deliberately omits that self-referential field.
+
+When the host supplies a published `visualLabScene`, the browser adapter selects the Visual Linkup Lab runtime and forwards `requiresRuntimeModule` to it. Without `visualLabScene`, it uses the standard MMOOMM flight runtime.

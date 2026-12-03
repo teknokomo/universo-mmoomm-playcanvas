@@ -19721,6 +19721,11 @@ function date4(params) {
   return _coercedDate(ZodDate, params);
 }
 
+// dist/esm/colyseus/protocol.js
+var MMOOMM_PRODUCT_ID = "universo-mmoomm";
+var MMOOMM_SCHEMA_DESCRIPTOR = "fixed-tick-scene:v1:ships.map<ship>{shipId:string,displayName:string,connected:boolean,currentCommand:string,currentCommandObjectId:string,lastProcessedInputSeq:number,lastServerTick:number,position:vector3,velocity:vector3,heading:vector3,target:vector3,hasTarget:boolean,speed:number};serverTick:number";
+var MMOOMM_SCHEMA_FINGERPRINT = `mmoomm:${MMOOMM_SCHEMA_DESCRIPTOR}`;
+
 // dist/esm/playcanvas/mmoommRuntimeMetadata.js
 var MMOOMM_VISUAL_LAB_MAX_OBJECTS = 128;
 var MMOOMM_VISUAL_LAB_MAX_LOW_POLY_BANDS = 16;
@@ -19816,6 +19821,7 @@ var normalizeMmoommRuntimeMetadata = (value) => {
   return Object.keys(normalized).length > 0 ? normalized : null;
 };
 var playCanvasRuntimeManifestMetadataSchema = external_exports.object({
+  productId: external_exports.literal(MMOOMM_PRODUCT_ID),
   generatedFrom: external_exports.literal("playcanvasProjectStorageModel").optional(),
   sourceProjectChecksum: external_exports.string().regex(/^[a-f0-9]{64}$/iu).optional(),
   mmoomm: mmoommRuntimeMetadataSchema.optional()
@@ -19825,6 +19831,7 @@ var normalizePlayCanvasRuntimeManifestMetadata = (value) => {
   if (!parsed.success)
     return void 0;
   const normalized = {};
+  normalized.productId = parsed.data.productId;
   if (parsed.data.generatedFrom !== void 0)
     normalized.generatedFrom = parsed.data.generatedFrom;
   if (parsed.data.sourceProjectChecksum !== void 0)
@@ -19834,6 +19841,25 @@ var normalizePlayCanvasRuntimeManifestMetadata = (value) => {
     normalized.mmoomm = mmoomm;
   return Object.keys(normalized).length > 0 ? normalized : void 0;
 };
+var resolveRuntimeSceneConfig = (metadata) => {
+  const parsed = playCanvasRuntimeManifestMetadataSchema.safeParse(metadata);
+  if (!parsed.success)
+    return void 0;
+  const scene = parsed.data.mmoomm?.scene;
+  if (!scene)
+    return void 0;
+  return {
+    ...scene.objects !== void 0 ? {
+      objects: scene.objects.map(({ id, role, position, scale, selectable }) => ({
+        id,
+        ...role !== void 0 ? { role } : {},
+        position: { x: position.x, y: position.y, z: position.z },
+        scale: { x: scale.x, y: scale.y, z: scale.z },
+        ...selectable !== void 0 ? { selectable } : {}
+      }))
+    } : {}
+  };
+};
 export {
   MMOOMM_VISUAL_LAB_MAX_LOW_POLY_BANDS,
   MMOOMM_VISUAL_LAB_MAX_OBJECTS,
@@ -19841,6 +19867,7 @@ export {
   mmoommRuntimeSceneSchema,
   mmoommVisualLabSceneSchema,
   normalizeMmoommRuntimeMetadata,
-  normalizePlayCanvasRuntimeManifestMetadata
+  normalizePlayCanvasRuntimeManifestMetadata,
+  resolveRuntimeSceneConfig
 };
 //# sourceMappingURL=mmoommRuntimeMetadata.js.map

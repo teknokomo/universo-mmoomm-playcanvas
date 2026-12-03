@@ -26,7 +26,7 @@ const intersectAabb = (origin, direction, center, halfExtents) => {
     return farT >= 0 ? Math.max(0, nearT) : null;
 };
 const createMmoommScenePicker = (options) => {
-    const pickAt = (clientX, clientY, includeFlightPlane) => {
+    const pickAt = (clientX, clientY, includePlane) => {
         if (!Number.isFinite(clientX) || !Number.isFinite(clientY))
             return null;
         const ray = options.resolveCameraRay(clientX, clientY);
@@ -48,7 +48,7 @@ const createMmoommScenePicker = (options) => {
             const object = options.sceneObjects.find((item) => item.id === selected?.objectId);
             return object ? { objectId: object.id, point: { ...object.position } } : null;
         }
-        if (!includeFlightPlane)
+        if (!includePlane)
             return null;
         const controlledPosition = options.resolveControlledPosition();
         if (!controlledPosition)

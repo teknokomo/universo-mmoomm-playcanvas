@@ -1,8 +1,6 @@
-export interface MmoommVector3 {
-  x: number
-  y: number
-  z: number
-}
+import type { MmoommMovementIntent, MmoommVector3 } from '@teknokomo/mmoomm-contracts/colyseus'
+
+export type { MmoommMovementIntent, MmoommVector3 } from '@teknokomo/mmoomm-contracts/colyseus'
 
 export interface MmoommAabbBox {
   center: MmoommVector3
@@ -18,13 +16,6 @@ export interface MmoommOccupiedEntity {
 
 export interface MmoommOccupiedSphere extends MmoommOccupiedEntity {
   code: string
-}
-
-export interface MmoommMovementIntent {
-  readonly type: 'move_to_point' | 'move_to_object' | 'stop'
-  readonly seq: number
-  readonly target?: MmoommVector3
-  readonly objectId?: string
 }
 
 export interface MmoommMovementState {
