@@ -112,10 +112,10 @@
     "apps/*"
   ],
   "scripts": {
-    "build": "node tools/bundle/build-cli.mjs && turbo run build",
-    "test": "node tools/bundle/build-cli.mjs && turbo run test && node --disable-warning=ExperimentalWarning --experimental-strip-types --test tools/bundle/*.test.mjs tools/write-back/*.test.mjs",
-    "test:fast": "node tools/bundle/build-cli.mjs && turbo run test lint typecheck && node --disable-warning=ExperimentalWarning --experimental-strip-types --test tools/bundle/*.test.mjs tools/write-back/*.test.mjs",
-    "test:bundle": "pnpm --filter @teknokomo/mmoomm-contracts build && pnpm --filter @teknokomo/mmoomm-runtime build && node tools/bundle/build-cli.mjs && node --test tools/bundle/*.test.mjs",
+    "build": "turbo run build && node tools/bundle/build-cli.mjs && node tools/bundle/build-node-adapter.mjs",
+    "test": "turbo run test && node tools/bundle/build-cli.mjs && node tools/bundle/build-node-adapter.mjs && node --disable-warning=ExperimentalWarning --experimental-strip-types --test tools/bundle/*.test.mjs tools/write-back/*.test.mjs",
+    "test:fast": "turbo run test lint typecheck && node tools/bundle/build-cli.mjs && node tools/bundle/build-node-adapter.mjs && node --disable-warning=ExperimentalWarning --experimental-strip-types --test tools/bundle/*.test.mjs tools/write-back/*.test.mjs",
+    "test:bundle": "pnpm --filter @teknokomo/mmoomm-contracts build && pnpm --filter @teknokomo/mmoomm-runtime build && pnpm --filter @teknokomo/mmoomm-server-policy build && node tools/bundle/build-cli.mjs && node tools/bundle/build-node-adapter.mjs && node --test tools/bundle/*.test.mjs",
     "test:write-back": "node tools/bundle/build-cli.mjs && node --disable-warning=ExperimentalWarning --experimental-strip-types --test tools/write-back/*.test.mjs",
     "test:packed-consumer": "npm exec --yes --package=node@22.12.0 -- node tools/bundle/packed-consumer.mjs",
     "test:sbom": "node --test tools/scripts/sbomCanonical.test.mjs",
@@ -128,8 +128,8 @@
     "docs:check": "node tools/scripts/check-docs.mjs"
   },
   "dependencies": {
-    "@teknokomo/mmoomm-contracts": "workspace:*",
     "@colyseus/schema": "4.0.31",
+    "@teknokomo/mmoomm-contracts": "workspace:*",
     "fflate": "0.8.3",
     "json-stable-stringify": "1.3.0",
     "playcanvas": "2.21.4",
@@ -137,8 +137,8 @@
     "zod": "4.6.7"
   },
   "peerDependencies": {
-    "@teknokomo/platformo-react-contracts": "0.1.0",
-    "@colyseus/sdk": "0.17.43"
+    "@colyseus/sdk": "0.17.43",
+    "@teknokomo/platformo-react-contracts": "0.1.0"
   },
   "peerDependenciesMeta": {
     "@colyseus/sdk": {
@@ -146,13 +146,14 @@
     }
   },
   "devDependencies": {
+    "@teknokomo/platformo-react-contracts": "git+https://github.com/teknokomo/universo-platformo-react-contracts.git#fee6bd59f8c6719b9f9cf6efe1e70a5f722ddb5e",
     "@typescript-eslint/eslint-plugin": "8.56.1",
     "@typescript-eslint/parser": "8.56.1",
+    "esbuild": "0.28.2",
     "eslint": "8.57.1",
     "prettier": "^2.7.1",
     "turbo": "2.10.12",
-    "typescript": "^5.8.3",
-    "@teknokomo/platformo-react-contracts": "git+https://github.com/teknokomo/universo-platformo-react-contracts.git#fee6bd59f8c6719b9f9cf6efe1e70a5f722ddb5e"
+    "typescript": "^5.8.3"
   },
   "license": "SEE LICENSE IN LICENSE.md"
 }

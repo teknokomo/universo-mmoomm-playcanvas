@@ -371,7 +371,17 @@ export const createMmoommRoomPolicy = (
       removeSession(client)
     },
     onMessage(client, messageType, payload) {
-      if (disposed || typeof messageType !== 'string' || messageType.length === 0 || messageType.length > MAX_MESSAGE_TYPE_LENGTH) return
+      if (
+        disposed ||
+        droppedSessions.has(client.sessionId) ||
+        typeof messageType !== 'string' ||
+        messageType.length === 0 ||
+        messageType.length > MAX_MESSAGE_TYPE_LENGTH
+      ) {
+        return
+      }
+      const record = sessions.get(client.sessionId)
+      if (!record || record.client !== client) return
       const now = capabilities.now()
       const window = messageWindowBySession.get(client.sessionId)
       if (!window || now - window.startedAt >= 1000 || now < window.startedAt) {
@@ -381,12 +391,10 @@ export const createMmoommRoomPolicy = (
         window.count += 1
       }
       if (messageType === 'identify_local_ship') {
-        const record = sessions.get(client.sessionId)
         if (record?.shipId) client.send('local_ship_assigned', { shipId: record.shipId })
         return
       }
       if (messageType !== 'intent') return
-      const record = sessions.get(client.sessionId)
       if (!record?.canControl || !record.shipId || record.userId !== client.userId || !client.canControl) return
       const runtime = ships.get(record.shipId)
       if (!runtime || runtime.ownerUserId !== client.userId) return

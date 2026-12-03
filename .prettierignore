@@ -5,6 +5,8 @@ coverage/
 .turbo/
 .ontoindex/
 .artifacts/
+adapter.cjs
+adapter.mjs
 .claude/
 AGENTS.md
 CLAUDE.md

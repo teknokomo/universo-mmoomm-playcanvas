@@ -283,6 +283,26 @@ describe('MMOOMM neutral room policy', () => {
     expect(runtime.state.ships.size).toBe(0)
   })
 
+  it('rejects dropped and replaced client objects after reconnect', () => {
+    const runtime = setup()
+    runtime.policy.onCreate()
+    const droppedClient = runtime.client('session-stale-message')
+    runtime.policy.onJoin(droppedClient)
+    const shipId = [...runtime.state.ships.keys()][0]
+
+    void runtime.policy.onDrop(droppedClient)
+    runtime.policy.onMessage(droppedClient, 'intent', { type: 'move_to_point', target: { x: 20, y: 0, z: 0 }, seq: 1 })
+
+    const reconnectedClient = { ...droppedClient, send: vi.fn() }
+    expect(runtime.policy.onReconnect(reconnectedClient)).toBe(true)
+    runtime.policy.onMessage(droppedClient, 'intent', { type: 'move_to_point', target: { x: 40, y: 0, z: 0 }, seq: 1 })
+    runtime.policy.onMessage(reconnectedClient, 'intent', { type: 'move_to_point', target: { x: 80, y: 0, z: 0 }, seq: 1 })
+    runtime.policy.onTick(100)
+
+    expect(runtime.state.ships.get(shipId).currentCommand).toBe('move_to_point')
+    expect(runtime.state.ships.get(shipId).target.x).toBe(80)
+  })
+
   it('expires a reconnect reservation and projects opaque economy participant context', async () => {
     const runtime = setup({ initialPosition: { x: 2, y: 3, z: 4 }, targetObjects: { station: { x: 100, y: 5, z: 0 } } })
     runtime.policy.onCreate()

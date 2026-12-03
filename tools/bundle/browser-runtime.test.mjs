@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { readFile } from 'node:fs/promises'
-import { createRequire } from 'node:module'
+import { copyFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { createRequire, isBuiltin } from 'node:module'
+import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import test from 'node:test'
@@ -16,6 +17,7 @@ const { mmoommVisualLabSceneSchema } = runtimeRequire('@teknokomo/mmoomm-contrac
 const sha256 = (input) => createHash('sha256').update(input).digest('hex')
 
 const browserArtifactText = await readFile(browserArtifactPath, 'utf8')
+const nodeAdapterText = await readFile(path.join(repoRoot, 'adapter.cjs'), 'utf8')
 const browserAdapterModule = await import(pathToFileURL(browserArtifactPath).href)
 
 const createHostRuntimeFixture = () => {
@@ -90,6 +92,40 @@ test('browser artifact is a single ESM bundle without forbidden runtime imports'
     /(?:\bimport\s*(?:\(\s*)?|\bexport\s+[^;]*?\s+from\s*)['"](?:playcanvas|@colyseus\/sdk|@teknokomo\/platformo-react-contracts)(?:\/[^'"]*)?['"]/u
   )
   assert.deepEqual(Object.keys(browserAdapterModule).sort(), ['createBrowserProductRuntimeAdapter', 'createHostAdapter', 'descriptor'])
+})
+
+test('Node adapter bundles workspace packages and keeps only built-in Node imports external', () => {
+  const imports = [...nodeAdapterText.matchAll(/(?:require\s*\(\s*|from\s+|import\s+)['"]([^'"]+)['"]/gu)].map((match) => match[1])
+  assert.ok(
+    imports.every((specifier) => isBuiltin(specifier)),
+    `unexpected external imports: ${imports.join(', ')}`
+  )
+  assert.match(nodeAdapterText, /MMOOMM_ROOM_POLICY_CONFIGURATION_INVALID/u)
+})
+
+test('Node adapter loads from an isolated artifact snapshot without workspace dependencies', async () => {
+  const snapshotRoot = await mkdtemp(path.join(tmpdir(), 'mmoomm-node-adapter-'))
+  const manifestPath = path.join(snapshotRoot, 'package.json')
+  const cjsAdapterPath = path.join(snapshotRoot, 'adapter.cjs')
+  const esmAdapterPath = path.join(snapshotRoot, 'adapter.mjs')
+  try {
+    await writeFile(
+      manifestPath,
+      JSON.stringify({ name: '@teknokomo/mmoomm-playcanvas', version: '0.1.0', type: 'commonjs', main: './adapter.cjs' })
+    )
+    await copyFile(path.join(repoRoot, 'adapter.cjs'), cjsAdapterPath)
+    await copyFile(path.join(repoRoot, 'adapter.mjs'), esmAdapterPath)
+    const isolatedRequire = createRequire(manifestPath)
+    const cjsAdapter = isolatedRequire(cjsAdapterPath).createProductRuntimeAdapter()
+    const esmModule = await import(pathToFileURL(esmAdapterPath).href)
+    const esmAdapter = esmModule.createProductRuntimeAdapter()
+    assert.equal(cjsAdapter.manifest.productId, 'universo-mmoomm')
+    assert.equal(esmAdapter.manifest.productId, 'universo-mmoomm')
+    assert.equal(typeof cjsAdapter.createRoomPolicy, 'function')
+    assert.equal(typeof esmAdapter.createRoomPolicy, 'function')
+  } finally {
+    await rm(snapshotRoot, { recursive: true, force: true })
+  }
 })
 
 test('browser descriptor matches the Node adapter manifest and the server descriptor carries the bundle SHA-256', () => {
