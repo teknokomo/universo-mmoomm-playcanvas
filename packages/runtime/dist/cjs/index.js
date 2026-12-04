@@ -19,6 +19,7 @@ __exportStar(require("./adapter/movement.js"), exports);
 __exportStar(require("./adapter/runtime.js"), exports);
 __exportStar(require("./adapter/scripts.js"), exports);
 __exportStar(require("./adapter/visualLinkupLab.js"), exports);
+__exportStar(require("./adapter/widgetController.js"), exports);
 __exportStar(require("./mining/contract.js"), exports);
 __exportStar(require("./mining/layer.js"), exports);
 __exportStar(require("./playcanvas/engine.js"), exports);

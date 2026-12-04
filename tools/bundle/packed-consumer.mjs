@@ -71,7 +71,7 @@ const main = async () => {
             '@colyseus/better-call': '1.3.4',
             '@colyseus/schema': '4.0.31',
             '@teknokomo/platformo-react-contracts':
-              'git+https://github.com/teknokomo/universo-platformo-react-contracts.git#fee6bd59f8c6719b9f9cf6efe1e70a5f722ddb5e',
+              'git+https://github.com/teknokomo/universo-platformo-react-contracts.git#baaba7d15e6477c03837feb9f846ee93cda64f28',
             [packageName]: `file:${tarball}`,
             zod: '4.6.7'
           }

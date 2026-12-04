@@ -20,12 +20,13 @@ import { createMmoommScenePicker } from './scenePicker.js'
 import { connectMmoommRealtime } from '../realtime/connect.js'
 import { createMmoommMiningLayer } from '../mining/layer.js'
 import { mountVisualLinkupLabRuntime } from './visualLinkupLab.js'
-import { createMmoommBoxEntity as createBoxEntity, createMmoommStandardMaterial as createStandardMaterial } from '../playcanvas/engine.js'
+import { createMmoommStandardMaterial as createStandardMaterial } from '../playcanvas/engine.js'
 import {
   isFiniteMmoommVector3 as isFiniteVector3,
   isMmoommRealtimeMovementEnabled as isRealtimeMovementEnabled
 } from '../realtime/contract.js'
-import type { MmoommControlCanvas as PlayCanvasControlCanvas } from '../mining/contract.js'
+import { createMmoommWidgetController } from './widgetController.js'
+import { createMmoommSceneObjectEntity } from './sceneEntities.js'
 import type {
   MmoommPlayCanvasAdapter,
   MmoommPlayCanvasRuntimeOptions,
@@ -46,7 +47,10 @@ export const createMmoommPlayCanvasAdapter = (options: MmoommPlayCanvasRuntimeOp
     const predictionQueueRef = { current: [] as Array<{ seq: number; target: Vector3Like | null }> }
     const authoritativeUpdateCountRef = { current: 0 }
     const { sceneObjects, controlledObjectId, targetObjectId, canControlScene, sceneConfig } = options
-    const controlledSceneObject = sceneObjects.find((object) => object.id === controlledObjectId)
+    const controlledSceneObject = sceneObjects.find((object) => object.id === controlledObjectId && object.role !== 'camera')
+    if (!controlledSceneObject) {
+      throw new Error('Controlled scene object is missing')
+    }
     const controlledHalfExtents = controlledSceneObject
       ? {
           x: Math.abs(controlledSceneObject.scale.x) / 2,
@@ -69,15 +73,16 @@ export const createMmoommPlayCanvasAdapter = (options: MmoommPlayCanvasRuntimeOp
     }
     app.root.addChild(camera)
 
-    const material = createStandardMaterial(new pc.Color(1, 1, 1))
+    const materials = {
+      ship: createStandardMaterial(new pc.Color(0.16, 0.72, 1)),
+      shipAccent: createStandardMaterial(new pc.Color(0.96, 0.76, 0.34)),
+      station: createStandardMaterial(new pc.Color(1, 0.43, 0.13)),
+      neutral: createStandardMaterial(new pc.Color(0.58, 0.63, 0.72))
+    }
     for (const object of sceneObjects) {
       if (object.role === 'camera') continue
-      const entity = createBoxEntity({
-        name: object.id,
-        position: object.position,
-        scale: object.scale,
-        material
-      })
+      const kind = object.id === controlledObjectId ? 'ship' : object.id === targetObjectId ? 'station' : 'generic'
+      const entity = createMmoommSceneObjectEntity(object, kind, materials)
       entities.set(object.id, entity)
       app.root.addChild(entity)
     }
@@ -264,16 +269,6 @@ export const createMmoommPlayCanvasAdapter = (options: MmoommPlayCanvasRuntimeOp
       return sequence
     }
 
-    ;(canvas as PlayCanvasControlCanvas).__playcanvasMoveToTarget = (target, objectId) => {
-      const intent: MmoommMovementCommand = !target
-        ? { type: 'stop' }
-        : typeof objectId === 'string' && objectId.trim()
-        ? { type: 'move_to_object', objectId: objectId.trim() }
-        : { type: 'move_to_point', target }
-      void dispatchHostIntent(intent)
-    }
-    ;(canvas as PlayCanvasControlCanvas).__playcanvasPickAt = pickAt
-
     const getParticipants = (): { total: number; remote: number } => {
       const total = Number(canvas.dataset.shipCount)
       const remote = Number(canvas.dataset.remoteShipCount)
@@ -299,6 +294,25 @@ export const createMmoommPlayCanvasAdapter = (options: MmoommPlayCanvasRuntimeOp
     const handleCameraDrag = (deltaX: number, deltaY: number): void => {
       resolveFollowCameraApi()?.setDragDelta(deltaX, deltaY)
     }
+    const widgetController = createMmoommWidgetController({
+      runtimeAccessMode: options.runtimeAccessMode,
+      ...(options.applicationId !== undefined ? { applicationId: options.applicationId } : {}),
+      ...(options.currentWorkspaceId !== undefined ? { currentWorkspaceId: options.currentWorkspaceId } : {}),
+      canControlScene,
+      sceneObjects,
+      ...(targetObjectId ? { targetObjectId } : {}),
+      hostCapabilities: options.widgetCapabilities,
+      mining,
+      moveToTarget: (target, objectId) => {
+        if (!target) return
+        const intent: MmoommMovementCommand = objectId ? { type: 'move_to_object', objectId } : { type: 'move_to_point', target }
+        void dispatchHostIntent(intent)
+      },
+      stop: () => void dispatchHostIntent({ type: 'stop' }),
+      cameraControl: handleCameraControl,
+      cameraDrag: handleCameraDrag,
+      pickAt
+    })
     const realtime = connectMmoommRealtime({
       ...(options.applicationId !== undefined ? { applicationId: options.applicationId } : {}),
       apiBaseUrl: options.apiBaseUrl,
@@ -318,9 +332,18 @@ export const createMmoommPlayCanvasAdapter = (options: MmoommPlayCanvasRuntimeOp
       intentSeqRef,
       predictionQueueRef,
       authoritativeUpdateCountRef,
-      ...(options.onRealtimeStatus ? { onRealtimeStatus: options.onRealtimeStatus } : {}),
-      ...(options.onParticipantSummary ? { onParticipantSummary: options.onParticipantSummary } : {}),
-      ...(options.onLocalShipAssigned ? { onLocalShipAssigned: options.onLocalShipAssigned } : {})
+      onRealtimeStatus: (status) => {
+        widgetController.setRealtimeStatus(status)
+        options.onRealtimeStatus?.(status)
+      },
+      onParticipantSummary: (summary) => {
+        widgetController.setParticipants(summary)
+        options.onParticipantSummary?.(summary)
+      },
+      onLocalShipAssigned: (assigned) => {
+        widgetController.setLocalShipAssigned(assigned)
+        options.onLocalShipAssigned?.(assigned)
+      }
     })
 
     const hostBridge: PlayCanvasHostBridge = {
@@ -332,7 +355,8 @@ export const createMmoommPlayCanvasAdapter = (options: MmoommPlayCanvasRuntimeOp
     return {
       entities,
       hostBridge,
-      ready: realtime.ready,
+      widgetController,
+      ready: realtime.ready.then(() => widgetController.start()),
       onCameraControl: handleCameraControl,
       onCameraDrag: handleCameraDrag,
       onWheelZoom: (direction) => resolveFollowCameraApi()?.zoomBy(direction === 'in' ? -12 : 12),
@@ -340,11 +364,13 @@ export const createMmoommPlayCanvasAdapter = (options: MmoommPlayCanvasRuntimeOp
       dispose: () => {
         if (disposed) return
         disposed = true
+        widgetController.dispose()
         realtime.dispose()
         mining.dispose()
-        material.destroy?.()
-        delete (canvas as PlayCanvasControlCanvas).__playcanvasMoveToTarget
-        delete (canvas as PlayCanvasControlCanvas).__playcanvasPickAt
+        materials.ship.destroy()
+        materials.shipAccent.destroy()
+        materials.station.destroy()
+        materials.neutral.destroy()
         for (const key of [
           'authoritativeUpdates',
           'authoritativeShipX',
@@ -395,11 +421,33 @@ export const createMmoommVisualLabAdapter = (options: MmoommVisualLabAdapterOpti
   contractVersion: PLAYCANVAS_HOST_CONTRACT_VERSION,
   mount(context) {
     if (!options.visualLabScene) throw new Error('Visual Linkup Lab scene is missing')
-    return mountVisualLinkupLabRuntime({
+    const mount = mountVisualLinkupLabRuntime({
       app: context.app as pc.Application,
       canvas: context.canvas,
       visualLabScene: options.visualLabScene,
       requiresRuntimeModule: options.requiresRuntimeModule === true
     })
+    const widgetController = createMmoommWidgetController({
+      runtimeAccessMode: options.runtimeAccessMode,
+      canControlScene: false,
+      sceneObjects: [],
+      hostCapabilities: options.widgetCapabilities,
+      visualLabScene: options.visualLabScene,
+      moveToTarget: () => undefined,
+      stop: () => undefined,
+      cameraControl: (control) => mount.onCameraControl?.(control),
+      cameraDrag: (deltaX, deltaY) => mount.onCameraDrag?.(deltaX, deltaY),
+      pickAt: () => null,
+      focusVariant: (slug) => mount.focusVariant(slug)
+    })
+    return {
+      ...mount,
+      widgetController,
+      ready: Promise.resolve().then(() => widgetController.start()),
+      dispose: () => {
+        widgetController.dispose()
+        mount.dispose?.()
+      }
+    }
   }
 })

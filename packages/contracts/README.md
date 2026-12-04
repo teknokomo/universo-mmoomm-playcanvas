@@ -1,6 +1,6 @@
 # @teknokomo/mmoomm-contracts
 
-Product-owned contracts for MMOOMM authoring bundles, deterministic generator plans, economy/mining DTOs, Visual Linkup metadata, Colyseus protocol fingerprints and Schema factories.
+Product-owned contracts for MMOOMM authoring bundles, deterministic generator plans, economy/mining DTOs, Editor scene metadata projection from neutral entity summaries, Visual Linkup metadata, Colyseus protocol fingerprints and Schema factories.
 
 ## Commands
 

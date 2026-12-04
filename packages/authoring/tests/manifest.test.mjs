@@ -16,7 +16,7 @@ test('authoring declares the fixed-revision neutral extension SDK peer', async (
   assert.equal(root.dependencies?.['@teknokomo/platformo-react-contracts'], undefined)
   assert.equal(
     root.devDependencies['@teknokomo/platformo-react-contracts'],
-    'git+https://github.com/teknokomo/universo-platformo-react-contracts.git#fee6bd59f8c6719b9f9cf6efe1e70a5f722ddb5e'
+    'git+https://github.com/teknokomo/universo-platformo-react-contracts.git#baaba7d15e6477c03837feb9f846ee93cda64f28'
   )
   for (const packageName of ['runtime', 'server-policy']) {
     const productPackage = JSON.parse(await readFile(new URL(`../../${packageName}/package.json`, import.meta.url), 'utf8'))

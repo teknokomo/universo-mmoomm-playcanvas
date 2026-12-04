@@ -15,5 +15,6 @@ var __exportStar = (this && this.__exportStar) || function(m, exports) {
 };
 Object.defineProperty(exports, "__esModule", { value: true });
 __exportStar(require("./mining/miningChunks"), exports);
+__exportStar(require("./economy"), exports);
 __exportStar(require("./roomPolicy"), exports);
 //# sourceMappingURL=index.js.map

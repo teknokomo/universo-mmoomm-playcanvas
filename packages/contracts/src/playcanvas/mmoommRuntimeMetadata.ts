@@ -125,6 +125,126 @@ export const mmoommRuntimeMetadataSchema = z
 
 export type MmoommRuntimeMetadata = z.infer<typeof mmoommRuntimeMetadataSchema>
 
+export interface MmoommEditorSceneMetadataProjectionInput {
+  metadata: unknown
+  entities: readonly unknown[]
+}
+
+const editorSceneProjectionVector3Schema = z.tuple([z.number().finite(), z.number().finite(), z.number().finite()])
+
+const editorSceneProjectionEntitySchema = z
+  .object({
+    id: z.string().min(1).max(160),
+    name: z.string().max(255),
+    enabled: z.boolean(),
+    renderable: z.boolean(),
+    position: editorSceneProjectionVector3Schema.optional(),
+    scale: editorSceneProjectionVector3Schema.optional()
+  })
+  .strict()
+
+const editorSceneMetadataProjectionInputSchema = z
+  .object({
+    metadata: z.unknown().optional(),
+    entities: z.array(editorSceneProjectionEntitySchema)
+  })
+  .strict()
+
+type EditorSceneProjectionEntity = z.infer<typeof editorSceneProjectionEntitySchema>
+
+const isPlainRecord = (value: unknown): value is Record<string, unknown> => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+  const prototype = Object.getPrototypeOf(value)
+  return prototype === Object.prototype || prototype === null
+}
+
+const asRecord = (value: unknown): Record<string, unknown> => (isPlainRecord(value) ? value : {})
+
+const toRuntimeVector3 = (tuple: readonly [number, number, number]) => ({ x: tuple[0], y: tuple[1], z: tuple[2] })
+
+const stripMmoommRuntimeSceneMetadata = (metadata: Record<string, unknown> | undefined): Record<string, unknown> | undefined => {
+  if (!metadata) return undefined
+  const mmoomm = asRecord(metadata.mmoomm)
+  if (Object.keys(mmoomm).length === 0) return metadata
+  const { scene: _scene, provenance, ...mmoommRest } = mmoomm
+  const { authoringFlow: _authoringFlow, ...provenanceRest } = asRecord(provenance)
+  const nextMmoomm = {
+    ...mmoommRest,
+    ...(Object.keys(provenanceRest).length > 0 ? { provenance: provenanceRest } : {})
+  }
+  const { mmoomm: _mmoomm, ...metadataRest } = metadata
+  return Object.keys(nextMmoomm).length > 0 ? { ...metadataRest, mmoomm: nextMmoomm } : metadataRest
+}
+
+const projectEditorSceneMetadata = (
+  metadata: Record<string, unknown> | undefined,
+  entities: readonly EditorSceneProjectionEntity[]
+): Record<string, unknown> | undefined => {
+  const ships = entities.filter((entity) => entity.name === 'MMOOMM Ship' && entity.enabled === true && entity.renderable === true)
+  const stations = entities.filter((entity) => entity.name === 'MMOOMM Station' && entity.enabled === true && entity.renderable === true)
+  const [ship] = ships
+  const [station] = stations
+  if (ships.length !== 1 || stations.length !== 1 || !ship || !station) return stripMmoommRuntimeSceneMetadata(metadata)
+
+  const enabledCameras = entities.filter((entity) => entity.name === 'MMOOMM Follow Camera' && entity.enabled === true)
+  const camera = enabledCameras.length === 1 ? enabledCameras[0] : undefined
+  const existingMmoomm = asRecord(metadata?.mmoomm)
+  const objects = [
+    {
+      id: ship.id,
+      position: toRuntimeVector3(ship.position ?? [0, 0, 0]),
+      scale: toRuntimeVector3(ship.scale ?? [12, 4, 4]),
+      selectable: true
+    },
+    {
+      id: station.id,
+      position: toRuntimeVector3(station.position ?? [72, 0, -48]),
+      scale: toRuntimeVector3(station.scale ?? [48, 16, 16]),
+      selectable: true,
+      guard: true
+    },
+    ...(camera
+      ? [
+          {
+            id: camera.id,
+            role: 'camera',
+            position: toRuntimeVector3(camera.position ?? [0, 28, 48]),
+            scale: { x: 1, y: 1, z: 1 },
+            selectable: false
+          }
+        ]
+      : [])
+  ]
+
+  return {
+    ...metadata,
+    mmoomm: {
+      ...existingMmoomm,
+      scene: {
+        ...asRecord(existingMmoomm.scene),
+        controlledObjectId: ship.id,
+        targetObjectId: station.id,
+        cruiseSpeed: 36,
+        intentDistance: 720,
+        objects
+      },
+      provenance: {
+        ...asRecord(existingMmoomm.provenance),
+        authoringFlow: 'playcanvas-editor-native-scene'
+      }
+    }
+  }
+}
+
+/** Projects MMOOMM runtime scene metadata from neutral, script-free Editor entity summaries. */
+export const projectMmoommEditorSceneMetadata = (input: MmoommEditorSceneMetadataProjectionInput): Record<string, unknown> | undefined => {
+  const fallbackMetadata = isPlainRecord(input?.metadata) ? input.metadata : undefined
+  const parsed = editorSceneMetadataProjectionInputSchema.safeParse(input)
+  if (!parsed.success) return fallbackMetadata
+  const metadata = isPlainRecord(parsed.data.metadata) ? parsed.data.metadata : undefined
+  return projectEditorSceneMetadata(metadata, parsed.data.entities)
+}
+
 export const normalizeMmoommRuntimeMetadata = (value: unknown): MmoommRuntimeMetadata | null => {
   const parsed = mmoommRuntimeMetadataSchema.safeParse(value)
   if (!parsed.success) return null

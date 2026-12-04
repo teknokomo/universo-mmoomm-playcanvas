@@ -20,13 +20,13 @@ vi.mock('playcanvas', () => {
       screenToWorld: () => { x: number; y: number; z: number }
       worldToScreen: () => { x: number; y: number }
     }
-    render?: { meshInstances: unknown[] }
+    render?: { meshInstances: unknown[]; type?: string }
     script?: unknown
     enabled = true
 
     constructor(readonly name: string) {}
 
-    addComponent(type: string): void {
+    addComponent(type: string, data?: { type?: string }): void {
       if (type === 'camera') {
         this.camera = {
           nearClip: 0.1,
@@ -35,10 +35,14 @@ vi.mock('playcanvas', () => {
           worldToScreen: () => ({ x: 0, y: 0 })
         }
       }
-      if (type === 'render') this.render = { meshInstances: [] }
+      if (type === 'render') this.render = { meshInstances: [], type: data?.type }
     }
 
     setEulerAngles(): void {}
+    setLocalEulerAngles(): void {}
+    addChild(entity: Entity): void {
+      this.children.push(entity)
+    }
     setPosition(x: number, y: number, z: number): void {
       Object.assign(this.position, { x, y, z })
     }
@@ -87,6 +91,7 @@ const baseRuntimeOptions: MmoommPlayCanvasRuntimeOptions = {
   canControlScene: false,
   moduleCodename: null,
   runtimeAccessMode: 'member',
+  widgetCapabilities: { createUuidV7: () => '00000000-0000-7000-8000-000000000001' },
   sceneObjects: [
     { id: 'controlled', position: { x: 0, y: 0, z: 0 }, scale: { x: 4, y: 2, z: 2 } },
     { id: 'target', position: { x: 20, y: 0, z: 0 }, scale: { x: 3, y: 3, z: 3 }, selectable: true }
@@ -140,17 +145,25 @@ beforeEach(() => {
 })
 
 describe('product PlayCanvas host adapters', () => {
-  it('mounts MMOOMM into the supplied host app and clears its canvas bridge on disposal', async () => {
+  it('mounts MMOOMM into the supplied host app and exposes a typed widget controller', async () => {
     const canvas = createCanvas()
     const adapter = createMmoommPlayCanvasAdapter(baseRuntimeOptions)
     const mount = adapter.mount({ app: createApp(), canvas, container: {} as HTMLDivElement })
 
     await mount.ready
 
-    expect(adapter.contractVersion).toBe(2)
+    expect(adapter.contractVersion).toBe(3)
     expect(canvas.dataset.realtimeStatus).toBe('unavailable')
     expect(mount.entities.has('controlled')).toBe(true)
+    const controlledEntity = mount.entities.get('controlled') as { children: Array<{ render?: { type?: string } }> }
+    const stationEntity = mount.entities.get('target') as { children: Array<{ render?: { type?: string } }> }
+    expect(controlledEntity.children.map((part) => part.render?.type).sort()).toEqual(['box', 'box', 'cone', 'sphere'])
+    expect(stationEntity.children.map((part) => part.render?.type).sort()).toEqual(['box', 'box', 'sphere', 'torus'])
     expect(mount.hostBridge?.getParticipants()).toEqual({ total: 0, remote: 0 })
+    expect(mount.widgetController?.getSnapshot().status.id).toBe('unavailable')
+    expect(mount.widgetController?.getSnapshot().actions.some((action) => action.id === 'open-economy')).toBe(true)
+    expect(mount.widgetController?.getSnapshot().dialogs[0]?.id).toBe('economy')
+    expect(mount.widgetController?.getSnapshot().participantLabel?.localized?.ru).toBe('Корабли')
 
     mount.dispose?.()
     mount.dispose?.()
@@ -190,13 +203,21 @@ describe('product PlayCanvas host adapters', () => {
     const start = vi.fn()
     Object.assign(app, { start })
     const canvas = createCanvas()
-    const adapter = createMmoommVisualLabAdapter({ visualLabScene, requiresRuntimeModule: true })
+    const adapter = createMmoommVisualLabAdapter({
+      visualLabScene,
+      requiresRuntimeModule: true,
+      runtimeAccessMode: 'public',
+      widgetCapabilities: { createUuidV7: () => '00000000-0000-7000-8000-000000000001' }
+    })
     const mount = adapter.mount({ app, canvas, container: {} as HTMLDivElement })
 
     expect(start).not.toHaveBeenCalled()
     expect(canvas.dataset.runtimeSceneMode).toBe('visual_lab')
     expect(canvas.dataset.runtimeModuleExecuted).toBe('true')
     expect(app.root.children.length).toBeGreaterThan(0)
+    expect(mount.widgetController?.getSnapshot().participantLabel).toBeUndefined()
+    expect(mount.widgetController?.getSnapshot().dialogs).toEqual([])
+    expect(mount.widgetController?.getSnapshot().panels[0]?.choices[0]?.pressed).toBe(true)
 
     mount.onCameraControl?.('zoomIn')
     mount.onUpdate?.(1 / 60)

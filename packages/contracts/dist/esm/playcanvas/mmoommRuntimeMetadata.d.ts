@@ -330,6 +330,12 @@ export declare const mmoommRuntimeMetadataSchema: z.ZodObject<{
     }, z.core.$strip>>;
 }, z.core.$strip>;
 export type MmoommRuntimeMetadata = z.infer<typeof mmoommRuntimeMetadataSchema>;
+export interface MmoommEditorSceneMetadataProjectionInput {
+    metadata: unknown;
+    entities: readonly unknown[];
+}
+/** Projects MMOOMM runtime scene metadata from neutral, script-free Editor entity summaries. */
+export declare const projectMmoommEditorSceneMetadata: (input: MmoommEditorSceneMetadataProjectionInput) => Record<string, unknown> | undefined;
 export declare const normalizeMmoommRuntimeMetadata: (value: unknown) => MmoommRuntimeMetadata | null;
 export declare const normalizePlayCanvasRuntimeManifestMetadata: (value: unknown) => Record<string, unknown> | undefined;
 export declare const resolveRuntimeSceneConfig: (metadata: unknown) => {

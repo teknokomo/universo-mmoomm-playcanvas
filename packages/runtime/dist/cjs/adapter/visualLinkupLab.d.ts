@@ -7,5 +7,7 @@ export interface VisualLinkupLabRuntimeMountOptions {
     visualLabScene: MmoommVisualLabScene;
     requiresRuntimeModule: boolean;
 }
-export declare const mountVisualLinkupLabRuntime: ({ app, canvas, visualLabScene, requiresRuntimeModule }: VisualLinkupLabRuntimeMountOptions) => PlayCanvasHostAdapterMount;
+export declare const mountVisualLinkupLabRuntime: ({ app, canvas, visualLabScene, requiresRuntimeModule }: VisualLinkupLabRuntimeMountOptions) => PlayCanvasHostAdapterMount & {
+    focusVariant(slug: string): void;
+};
 //# sourceMappingURL=visualLinkupLab.d.ts.map

@@ -19809,6 +19809,103 @@ var mmoommRuntimeMetadataSchema = external_exports.object({
   scene: mmoommRuntimeSceneSchema.optional(),
   visualLab: mmoommVisualLabSceneSchema.optional()
 }).strip();
+var editorSceneProjectionVector3Schema = external_exports.tuple([external_exports.number().finite(), external_exports.number().finite(), external_exports.number().finite()]);
+var editorSceneProjectionEntitySchema = external_exports.object({
+  id: external_exports.string().min(1).max(160),
+  name: external_exports.string().max(255),
+  enabled: external_exports.boolean(),
+  renderable: external_exports.boolean(),
+  position: editorSceneProjectionVector3Schema.optional(),
+  scale: editorSceneProjectionVector3Schema.optional()
+}).strict();
+var editorSceneMetadataProjectionInputSchema = external_exports.object({
+  metadata: external_exports.unknown().optional(),
+  entities: external_exports.array(editorSceneProjectionEntitySchema)
+}).strict();
+var isPlainRecord = (value) => {
+  if (!value || typeof value !== "object" || Array.isArray(value))
+    return false;
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+};
+var asRecord = (value) => isPlainRecord(value) ? value : {};
+var toRuntimeVector3 = (tuple2) => ({ x: tuple2[0], y: tuple2[1], z: tuple2[2] });
+var stripMmoommRuntimeSceneMetadata = (metadata) => {
+  if (!metadata)
+    return void 0;
+  const mmoomm = asRecord(metadata.mmoomm);
+  if (Object.keys(mmoomm).length === 0)
+    return metadata;
+  const { scene: _scene, provenance, ...mmoommRest } = mmoomm;
+  const { authoringFlow: _authoringFlow, ...provenanceRest } = asRecord(provenance);
+  const nextMmoomm = {
+    ...mmoommRest,
+    ...Object.keys(provenanceRest).length > 0 ? { provenance: provenanceRest } : {}
+  };
+  const { mmoomm: _mmoomm, ...metadataRest } = metadata;
+  return Object.keys(nextMmoomm).length > 0 ? { ...metadataRest, mmoomm: nextMmoomm } : metadataRest;
+};
+var projectEditorSceneMetadata = (metadata, entities) => {
+  const ships = entities.filter((entity) => entity.name === "MMOOMM Ship" && entity.enabled === true && entity.renderable === true);
+  const stations = entities.filter((entity) => entity.name === "MMOOMM Station" && entity.enabled === true && entity.renderable === true);
+  const [ship] = ships;
+  const [station] = stations;
+  if (ships.length !== 1 || stations.length !== 1 || !ship || !station)
+    return stripMmoommRuntimeSceneMetadata(metadata);
+  const enabledCameras = entities.filter((entity) => entity.name === "MMOOMM Follow Camera" && entity.enabled === true);
+  const camera = enabledCameras.length === 1 ? enabledCameras[0] : void 0;
+  const existingMmoomm = asRecord(metadata?.mmoomm);
+  const objects = [
+    {
+      id: ship.id,
+      position: toRuntimeVector3(ship.position ?? [0, 0, 0]),
+      scale: toRuntimeVector3(ship.scale ?? [12, 4, 4]),
+      selectable: true
+    },
+    {
+      id: station.id,
+      position: toRuntimeVector3(station.position ?? [72, 0, -48]),
+      scale: toRuntimeVector3(station.scale ?? [48, 16, 16]),
+      selectable: true,
+      guard: true
+    },
+    ...camera ? [
+      {
+        id: camera.id,
+        role: "camera",
+        position: toRuntimeVector3(camera.position ?? [0, 28, 48]),
+        scale: { x: 1, y: 1, z: 1 },
+        selectable: false
+      }
+    ] : []
+  ];
+  return {
+    ...metadata,
+    mmoomm: {
+      ...existingMmoomm,
+      scene: {
+        ...asRecord(existingMmoomm.scene),
+        controlledObjectId: ship.id,
+        targetObjectId: station.id,
+        cruiseSpeed: 36,
+        intentDistance: 720,
+        objects
+      },
+      provenance: {
+        ...asRecord(existingMmoomm.provenance),
+        authoringFlow: "playcanvas-editor-native-scene"
+      }
+    }
+  };
+};
+var projectMmoommEditorSceneMetadata = (input2) => {
+  const fallbackMetadata = isPlainRecord(input2?.metadata) ? input2.metadata : void 0;
+  const parsed = editorSceneMetadataProjectionInputSchema.safeParse(input2);
+  if (!parsed.success)
+    return fallbackMetadata;
+  const metadata = isPlainRecord(parsed.data.metadata) ? parsed.data.metadata : void 0;
+  return projectEditorSceneMetadata(metadata, parsed.data.entities);
+};
 var normalizeMmoommRuntimeMetadata = (value) => {
   const parsed = mmoommRuntimeMetadataSchema.safeParse(value);
   if (!parsed.success)
@@ -19868,6 +19965,7 @@ export {
   mmoommVisualLabSceneSchema,
   normalizeMmoommRuntimeMetadata,
   normalizePlayCanvasRuntimeManifestMetadata,
+  projectMmoommEditorSceneMetadata,
   resolveRuntimeSceneConfig
 };
 //# sourceMappingURL=mmoommRuntimeMetadata.js.map

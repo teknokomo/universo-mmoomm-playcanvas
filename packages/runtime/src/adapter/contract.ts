@@ -4,6 +4,7 @@ import type {
   PlayCanvasHostAdapter,
   PlayCanvasHostAdapterContext,
   PlayCanvasHostAdapterMount,
+  PlayCanvasWidgetHostCapabilities,
   PlayCanvasVector3Like
 } from '@teknokomo/platformo-react-contracts/playcanvas/host'
 import type { MmoommParticipantSummary, MmoommRealtimeStatus } from '../realtime/contract.js'
@@ -37,6 +38,7 @@ export interface MmoommPlayCanvasRuntimeOptions {
   sceneConfig?: MmoommRuntimeSceneConfig
   visualLabScene?: MmoommVisualLabScene
   requiresRuntimeModule?: boolean
+  widgetCapabilities: PlayCanvasWidgetHostCapabilities
   onRealtimeStatus?(status: MmoommRealtimeStatus): void
   onParticipantSummary?(summary: MmoommParticipantSummary): void
   onLocalShipAssigned?(assigned: boolean): void
@@ -45,4 +47,6 @@ export interface MmoommPlayCanvasRuntimeOptions {
 export interface MmoommVisualLabAdapterOptions {
   visualLabScene: MmoommVisualLabScene
   requiresRuntimeModule: boolean
+  runtimeAccessMode: 'member' | 'public'
+  widgetCapabilities: PlayCanvasWidgetHostCapabilities
 }

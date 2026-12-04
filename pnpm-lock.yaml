@@ -238,8 +238,8 @@ importers:
         version: 4.6.7
     devDependencies:
       '@teknokomo/platformo-react-contracts':
-        specifier: git+https://github.com/teknokomo/universo-platformo-react-contracts.git#fee6bd59f8c6719b9f9cf6efe1e70a5f722ddb5e
-        version: https://codeload.github.com/teknokomo/universo-platformo-react-contracts/tar.gz/fee6bd59f8c6719b9f9cf6efe1e70a5f722ddb5e
+        specifier: git+https://github.com/teknokomo/universo-platformo-react-contracts.git#baaba7d15e6477c03837feb9f846ee93cda64f28
+        version: https://codeload.github.com/teknokomo/universo-platformo-react-contracts/tar.gz/baaba7d15e6477c03837feb9f846ee93cda64f28
       '@typescript-eslint/eslint-plugin':
         specifier: 8.56.1
         version: 8.56.1(@typescript-eslint/parser@8.56.1(eslint@8.57.1(supports-color@7.2.0))(supports-color@7.2.0)(typescript@5.9.3))(eslint@8.57.1(supports-color@7.2.0))(supports-color@7.2.0)(typescript@5.9.3)
@@ -302,8 +302,8 @@ importers:
         specifier: 0.17.43
         version: 0.17.43(typescript@5.9.3)(zod@4.6.7)
       '@teknokomo/platformo-react-contracts':
-        specifier: git+https://github.com/teknokomo/universo-platformo-react-contracts.git#fee6bd59f8c6719b9f9cf6efe1e70a5f722ddb5e
-        version: https://codeload.github.com/teknokomo/universo-platformo-react-contracts/tar.gz/fee6bd59f8c6719b9f9cf6efe1e70a5f722ddb5e
+        specifier: git+https://github.com/teknokomo/universo-platformo-react-contracts.git#baaba7d15e6477c03837feb9f846ee93cda64f28
+        version: https://codeload.github.com/teknokomo/universo-platformo-react-contracts/tar.gz/baaba7d15e6477c03837feb9f846ee93cda64f28
       esbuild:
         specifier: 0.28.2
         version: 0.28.2
@@ -324,8 +324,8 @@ importers:
         version: 4.6.7
     devDependencies:
       '@teknokomo/platformo-react-contracts':
-        specifier: git+https://github.com/teknokomo/universo-platformo-react-contracts.git#fee6bd59f8c6719b9f9cf6efe1e70a5f722ddb5e
-        version: https://codeload.github.com/teknokomo/universo-platformo-react-contracts/tar.gz/fee6bd59f8c6719b9f9cf6efe1e70a5f722ddb5e
+        specifier: git+https://github.com/teknokomo/universo-platformo-react-contracts.git#baaba7d15e6477c03837feb9f846ee93cda64f28
+        version: https://codeload.github.com/teknokomo/universo-platformo-react-contracts/tar.gz/baaba7d15e6477c03837feb9f846ee93cda64f28
       typescript:
         specifier: ^5.8.3
         version: 5.9.3
@@ -739,8 +739,8 @@ packages:
   '@standard-schema/spec@1.1.0':
     resolution: {integrity: sha512-l2aFy5jALhniG5HgqrD6jXLi/rUWrKvqN/qJx6yoJsgKhblVd+iqqU4RCXavm/jPityDo5TCvKMnpjKnOriy0w==}
 
-  '@teknokomo/platformo-react-contracts@https://codeload.github.com/teknokomo/universo-platformo-react-contracts/tar.gz/fee6bd59f8c6719b9f9cf6efe1e70a5f722ddb5e':
-    resolution: {gitHosted: true, integrity: sha512-UArWc9cPAQDnMHscq3HZXKFbFtlb46l3gktr+mw50nLPMd5vSpEdzzQs2e16D2tzOiO7Qs+CD9mCq2EwLbAoew==, tarball: https://codeload.github.com/teknokomo/universo-platformo-react-contracts/tar.gz/fee6bd59f8c6719b9f9cf6efe1e70a5f722ddb5e}
+  '@teknokomo/platformo-react-contracts@https://codeload.github.com/teknokomo/universo-platformo-react-contracts/tar.gz/baaba7d15e6477c03837feb9f846ee93cda64f28':
+    resolution: {gitHosted: true, integrity: sha512-I6fMRMUFh8TFPj28yyqE19JijSEc4HoCYilojTI+/1L7ATVsI+zT3WVxQiR9/qWl1c15Aw4olMknGsEWkbpFTA==, tarball: https://codeload.github.com/teknokomo/universo-platformo-react-contracts/tar.gz/baaba7d15e6477c03837feb9f846ee93cda64f28}
     version: 0.1.0
     engines: {node: '>=22.12.0'}
 
@@ -1929,7 +1929,7 @@ snapshots:
 
   '@standard-schema/spec@1.1.0': {}
 
-  '@teknokomo/platformo-react-contracts@https://codeload.github.com/teknokomo/universo-platformo-react-contracts/tar.gz/fee6bd59f8c6719b9f9cf6efe1e70a5f722ddb5e':
+  '@teknokomo/platformo-react-contracts@https://codeload.github.com/teknokomo/universo-platformo-react-contracts/tar.gz/baaba7d15e6477c03837feb9f846ee93cda64f28':
     dependencies:
       zod: 4.6.7
 

@@ -8,7 +8,6 @@ import {
   type PlayCanvasVector3Like as Vector3Like
 } from '../playcanvas/engine.js'
 import type { FlightControlRuntimeApi } from '../adapter/scripts.js'
-import type { MmoommControlCanvas as PlayCanvasControlCanvas } from './contract.js'
 
 interface MmoommMiningLayerOptions {
   app: pc.Application
@@ -23,6 +22,9 @@ interface MmoommMiningLayerOptions {
 export interface MmoommMiningLayer {
   pickAsteroidAt(clientX: number, clientY: number): { code: string; point: Vector3Like } | null
   playMiningFireEffect(detail: { asteroidCode: string; chunkMassesKg: number[]; lifetimeMs: number; reducedMotion: boolean }): void
+  updateFromState(asteroids: EconomyAsteroidState[], radiusMeters: number | null): void
+  setTarget(code: string | null, hoverCode: string | null): void
+  onTargetStateChange(listener: (state: { code: string; distanceMeters: number; inRange: boolean } | null) => void): () => void
   update(deltaSeconds: number): void
   dispose(): void
 }
@@ -33,9 +35,8 @@ export const createMmoommMiningLayer = (options: MmoommMiningLayerOptions): Mmoo
   // Asteroids live OUTSIDE `sceneObjects` on purpose: the strict
   // published-scene zod schema must stay untouched, and the generic
   // pick path converts any sceneObjects hit into a `move_to_object`
-  // intent (asteroid clicks select a target instead). The layer is
-  // rebuilt from `playcanvas-mining-update` CustomEvents pushed by the
-  // React widget — poll updates never tear the canvas down.
+  // intent (asteroid clicks select a target instead). Poll updates rebuild
+  // this layer in place and remain owned by the product runtime.
   const miningLayer = new Map<
     string,
     {
@@ -54,6 +55,7 @@ export const createMmoommMiningLayer = (options: MmoommMiningLayerOptions): Mmoo
   let miningHoverCode: string | null = null
   let miningRadiusMeters: number | null = null
   let lastMiningTargetStateKey = ''
+  let targetStateListener: ((state: { code: string; distanceMeters: number; inRange: boolean } | null) => void) | null = null
   // The React-facing target-state event drives a HUD re-render; while a ship
   // flies toward the belt the distance changes every frame, so unthrottled
   // emission re-renders the whole page tree at frame rate and React responds
@@ -294,10 +296,9 @@ export const createMmoommMiningLayer = (options: MmoommMiningLayerOptions): Mmoo
     }
   }
 
-  const handleMiningUpdate = (event: Event): void => {
-    const detail = (event as CustomEvent<{ asteroids?: EconomyAsteroidState[]; radiusMeters?: number | null }>).detail
-    if (Array.isArray(detail?.asteroids)) buildMiningLayer(detail.asteroids)
-    miningRadiusMeters = typeof detail?.radiusMeters === 'number' && detail.radiusMeters > 0 ? detail.radiusMeters : null
+  const updateFromState = (asteroids: EconomyAsteroidState[], radiusMeters: number | null): void => {
+    buildMiningLayer(asteroids)
+    miningRadiusMeters = typeof radiusMeters === 'number' && radiusMeters > 0 ? radiusMeters : null
     // Solo-prediction consistency (UX report 2026-11-22): the server
     // collides ships against the authored occupiedSpheres — the same
     // belt geometry feeds the client prediction/reconciliation clamps
@@ -313,18 +314,6 @@ export const createMmoommMiningLayer = (options: MmoommMiningLayerOptions): Mmoo
       )
     }
   }
-  const handleMiningTarget = (event: Event): void => {
-    const detail = (event as CustomEvent<{ code?: string | null; hoverCode?: string | null }>).detail
-    setMiningTargetByCode(
-      typeof detail?.code === 'string' ? detail.code : null,
-      typeof detail?.hoverCode === 'string' ? detail.hoverCode : null
-    )
-  }
-  canvas.addEventListener('playcanvas-mining-update', handleMiningUpdate)
-  canvas.addEventListener('playcanvas-mining-target', handleMiningTarget)
-  ;(canvas as PlayCanvasControlCanvas).__playcanvasPickAsteroid = (clientX, clientY) => pickAsteroidAt(clientX, clientY)
-  ;(canvas as PlayCanvasControlCanvas).__playcanvasPlayMiningEffect = (detail) => playMiningFireEffect(detail)
-
   const update = (updateDt: number): void => {
     // Mining effects (mining TZ §11.3): drift + spin + end-of-life
     // shrink/fade, destroyed at `chunkVisualLifetimeMs`.
@@ -380,23 +369,18 @@ export const createMmoommMiningLayer = (options: MmoommMiningLayerOptions): Mmoo
         )
         const inRange = miningRadiusMeters === null ? true : distanceMeters <= miningRadiusMeters + targetEntry.effectiveRadius
         canvas.dataset.miningTargetDistanceMeters = distanceMeters.toFixed(1)
-        // Throttled round-trip to the React HUD: on change, at most once
-        // per emit interval (a flying ship changes the distance every
-        // frame — see the interval note above).
+        // Notify the product widget controller at a bounded cadence; the
+        // host renders only the summarized state and never observes frames.
         const stateKey = `${miningTargetCode}:${distanceMeters.toFixed(1)}:${inRange}`
         const nowMs = Date.now()
         if (stateKey !== lastMiningTargetStateKey && nowMs - lastMiningTargetStateEmitAtMs >= MINING_TARGET_STATE_EMIT_INTERVAL_MS) {
           lastMiningTargetStateKey = stateKey
           lastMiningTargetStateEmitAtMs = nowMs
-          canvas.dispatchEvent(
-            new CustomEvent('playcanvas-mining-target-state', {
-              detail: {
-                code: miningTargetCode,
-                distanceMeters: Math.round(distanceMeters * 10) / 10,
-                inRange
-              }
-            })
-          )
+          targetStateListener?.({
+            code: miningTargetCode,
+            distanceMeters: Math.round(distanceMeters * 10) / 10,
+            inRange
+          })
         }
       }
     } else {
@@ -406,7 +390,7 @@ export const createMmoommMiningLayer = (options: MmoommMiningLayerOptions): Mmoo
       delete canvas.dataset.miningTargetDistanceMeters
       if (lastMiningTargetStateKey) {
         lastMiningTargetStateKey = ''
-        canvas.dispatchEvent(new CustomEvent('playcanvas-mining-target-state', { detail: { code: null } }))
+        targetStateListener?.(null)
       }
     }
   }
@@ -414,22 +398,17 @@ export const createMmoommMiningLayer = (options: MmoommMiningLayerOptions): Mmoo
   return {
     pickAsteroidAt,
     playMiningFireEffect,
+    updateFromState,
+    setTarget: setMiningTargetByCode,
+    onTargetStateChange: (listener) => {
+      targetStateListener = listener
+      return () => {
+        if (targetStateListener === listener) targetStateListener = null
+      }
+    },
     update,
     dispose: () => {
-      canvas.removeEventListener('playcanvas-mining-update', handleMiningUpdate)
-      canvas.removeEventListener('playcanvas-mining-target', handleMiningTarget)
-      delete (
-        canvas as HTMLCanvasElement & {
-          __playcanvasPickAsteroid?: unknown
-          __playcanvasPlayMiningEffect?: unknown
-        }
-      ).__playcanvasPickAsteroid
-      delete (
-        canvas as HTMLCanvasElement & {
-          __playcanvasPickAsteroid?: unknown
-          __playcanvasPlayMiningEffect?: unknown
-        }
-      ).__playcanvasPlayMiningEffect
+      targetStateListener = null
       miningEffects.length = 0
       destroyMiningLayer()
       delete canvas.dataset.miningAsteroidCount

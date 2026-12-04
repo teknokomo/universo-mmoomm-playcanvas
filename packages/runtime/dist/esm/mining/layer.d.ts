@@ -1,4 +1,5 @@
 import * as pc from 'playcanvas';
+import type { EconomyAsteroidState } from '@teknokomo/mmoomm-playcanvas/contracts';
 import { type PlayCanvasVector3Like as Vector3Like } from '../playcanvas/engine.js';
 import type { FlightControlRuntimeApi } from '../adapter/scripts.js';
 interface MmoommMiningLayerOptions {
@@ -24,6 +25,13 @@ export interface MmoommMiningLayer {
         lifetimeMs: number;
         reducedMotion: boolean;
     }): void;
+    updateFromState(asteroids: EconomyAsteroidState[], radiusMeters: number | null): void;
+    setTarget(code: string | null, hoverCode: string | null): void;
+    onTargetStateChange(listener: (state: {
+        code: string;
+        distanceMeters: number;
+        inRange: boolean;
+    } | null) => void): () => void;
     update(deltaSeconds: number): void;
     dispose(): void;
 }

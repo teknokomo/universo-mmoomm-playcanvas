@@ -42,15 +42,15 @@ const createMmoommMiningLayer = (options) => {
     // Asteroids live OUTSIDE `sceneObjects` on purpose: the strict
     // published-scene zod schema must stay untouched, and the generic
     // pick path converts any sceneObjects hit into a `move_to_object`
-    // intent (asteroid clicks select a target instead). The layer is
-    // rebuilt from `playcanvas-mining-update` CustomEvents pushed by the
-    // React widget — poll updates never tear the canvas down.
+    // intent (asteroid clicks select a target instead). Poll updates rebuild
+    // this layer in place and remain owned by the product runtime.
     const miningLayer = new Map();
     const miningOwnedMaterials = [];
     let miningTargetCode = null;
     let miningHoverCode = null;
     let miningRadiusMeters = null;
     let lastMiningTargetStateKey = '';
+    let targetStateListener = null;
     // The React-facing target-state event drives a HUD re-render; while a ship
     // flies toward the belt the distance changes every frame, so unthrottled
     // emission re-renders the whole page tree at frame rate and React responds
@@ -275,11 +275,9 @@ const createMmoommMiningLayer = (options) => {
             spawnMiningChunk(entry.position, size, detail.lifetimeMs, detail.reducedMotion);
         }
     };
-    const handleMiningUpdate = (event) => {
-        const detail = event.detail;
-        if (Array.isArray(detail?.asteroids))
-            buildMiningLayer(detail.asteroids);
-        miningRadiusMeters = typeof detail?.radiusMeters === 'number' && detail.radiusMeters > 0 ? detail.radiusMeters : null;
+    const updateFromState = (asteroids, radiusMeters) => {
+        buildMiningLayer(asteroids);
+        miningRadiusMeters = typeof radiusMeters === 'number' && radiusMeters > 0 ? radiusMeters : null;
         // Solo-prediction consistency (UX report 2026-11-22): the server
         // collides ships against the authored occupiedSpheres — the same
         // belt geometry feeds the client prediction/reconciliation clamps
@@ -293,14 +291,6 @@ const createMmoommMiningLayer = (options) => {
             })));
         }
     };
-    const handleMiningTarget = (event) => {
-        const detail = event.detail;
-        setMiningTargetByCode(typeof detail?.code === 'string' ? detail.code : null, typeof detail?.hoverCode === 'string' ? detail.hoverCode : null);
-    };
-    canvas.addEventListener('playcanvas-mining-update', handleMiningUpdate);
-    canvas.addEventListener('playcanvas-mining-target', handleMiningTarget);
-    canvas.__playcanvasPickAsteroid = (clientX, clientY) => pickAsteroidAt(clientX, clientY);
-    canvas.__playcanvasPlayMiningEffect = (detail) => playMiningFireEffect(detail);
     const update = (updateDt) => {
         // Mining effects (mining TZ §11.3): drift + spin + end-of-life
         // shrink/fade, destroyed at `chunkVisualLifetimeMs`.
@@ -348,21 +338,18 @@ const createMmoommMiningLayer = (options) => {
                     (shipPosition.z - targetEntry.position.z) ** 2);
                 const inRange = miningRadiusMeters === null ? true : distanceMeters <= miningRadiusMeters + targetEntry.effectiveRadius;
                 canvas.dataset.miningTargetDistanceMeters = distanceMeters.toFixed(1);
-                // Throttled round-trip to the React HUD: on change, at most once
-                // per emit interval (a flying ship changes the distance every
-                // frame — see the interval note above).
+                // Notify the product widget controller at a bounded cadence; the
+                // host renders only the summarized state and never observes frames.
                 const stateKey = `${miningTargetCode}:${distanceMeters.toFixed(1)}:${inRange}`;
                 const nowMs = Date.now();
                 if (stateKey !== lastMiningTargetStateKey && nowMs - lastMiningTargetStateEmitAtMs >= MINING_TARGET_STATE_EMIT_INTERVAL_MS) {
                     lastMiningTargetStateKey = stateKey;
                     lastMiningTargetStateEmitAtMs = nowMs;
-                    canvas.dispatchEvent(new CustomEvent('playcanvas-mining-target-state', {
-                        detail: {
-                            code: miningTargetCode,
-                            distanceMeters: Math.round(distanceMeters * 10) / 10,
-                            inRange
-                        }
-                    }));
+                    targetStateListener?.({
+                        code: miningTargetCode,
+                        distanceMeters: Math.round(distanceMeters * 10) / 10,
+                        inRange
+                    });
                 }
             }
         }
@@ -373,19 +360,25 @@ const createMmoommMiningLayer = (options) => {
             delete canvas.dataset.miningTargetDistanceMeters;
             if (lastMiningTargetStateKey) {
                 lastMiningTargetStateKey = '';
-                canvas.dispatchEvent(new CustomEvent('playcanvas-mining-target-state', { detail: { code: null } }));
+                targetStateListener?.(null);
             }
         }
     };
     return {
         pickAsteroidAt,
         playMiningFireEffect,
+        updateFromState,
+        setTarget: setMiningTargetByCode,
+        onTargetStateChange: (listener) => {
+            targetStateListener = listener;
+            return () => {
+                if (targetStateListener === listener)
+                    targetStateListener = null;
+            };
+        },
         update,
         dispose: () => {
-            canvas.removeEventListener('playcanvas-mining-update', handleMiningUpdate);
-            canvas.removeEventListener('playcanvas-mining-target', handleMiningTarget);
-            delete canvas.__playcanvasPickAsteroid;
-            delete canvas.__playcanvasPlayMiningEffect;
+            targetStateListener = null;
             miningEffects.length = 0;
             destroyMiningLayer();
             delete canvas.dataset.miningAsteroidCount;

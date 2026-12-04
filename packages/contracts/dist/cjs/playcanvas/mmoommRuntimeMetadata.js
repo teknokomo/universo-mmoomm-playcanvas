@@ -23311,7 +23311,7 @@ var require_protocol = __commonJS({
 
 // dist/cjs/playcanvas/mmoommRuntimeMetadata.js
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.resolveRuntimeSceneConfig = exports.normalizePlayCanvasRuntimeManifestMetadata = exports.normalizeMmoommRuntimeMetadata = exports.mmoommRuntimeMetadataSchema = exports.mmoommVisualLabSceneSchema = exports.mmoommRuntimeSceneSchema = exports.MMOOMM_VISUAL_LAB_MAX_LOW_POLY_BANDS = exports.MMOOMM_VISUAL_LAB_MAX_OBJECTS = void 0;
+exports.resolveRuntimeSceneConfig = exports.normalizePlayCanvasRuntimeManifestMetadata = exports.normalizeMmoommRuntimeMetadata = exports.projectMmoommEditorSceneMetadata = exports.mmoommRuntimeMetadataSchema = exports.mmoommVisualLabSceneSchema = exports.mmoommRuntimeSceneSchema = exports.MMOOMM_VISUAL_LAB_MAX_LOW_POLY_BANDS = exports.MMOOMM_VISUAL_LAB_MAX_OBJECTS = void 0;
 var zod_1 = require_zod();
 var protocol_1 = require_protocol();
 exports.MMOOMM_VISUAL_LAB_MAX_OBJECTS = 128;
@@ -23396,6 +23396,104 @@ exports.mmoommRuntimeMetadataSchema = zod_1.z.object({
   scene: exports.mmoommRuntimeSceneSchema.optional(),
   visualLab: exports.mmoommVisualLabSceneSchema.optional()
 }).strip();
+var editorSceneProjectionVector3Schema = zod_1.z.tuple([zod_1.z.number().finite(), zod_1.z.number().finite(), zod_1.z.number().finite()]);
+var editorSceneProjectionEntitySchema = zod_1.z.object({
+  id: zod_1.z.string().min(1).max(160),
+  name: zod_1.z.string().max(255),
+  enabled: zod_1.z.boolean(),
+  renderable: zod_1.z.boolean(),
+  position: editorSceneProjectionVector3Schema.optional(),
+  scale: editorSceneProjectionVector3Schema.optional()
+}).strict();
+var editorSceneMetadataProjectionInputSchema = zod_1.z.object({
+  metadata: zod_1.z.unknown().optional(),
+  entities: zod_1.z.array(editorSceneProjectionEntitySchema)
+}).strict();
+var isPlainRecord = (value) => {
+  if (!value || typeof value !== "object" || Array.isArray(value))
+    return false;
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+};
+var asRecord = (value) => isPlainRecord(value) ? value : {};
+var toRuntimeVector3 = (tuple) => ({ x: tuple[0], y: tuple[1], z: tuple[2] });
+var stripMmoommRuntimeSceneMetadata = (metadata) => {
+  if (!metadata)
+    return void 0;
+  const mmoomm = asRecord(metadata.mmoomm);
+  if (Object.keys(mmoomm).length === 0)
+    return metadata;
+  const { scene: _scene, provenance, ...mmoommRest } = mmoomm;
+  const { authoringFlow: _authoringFlow, ...provenanceRest } = asRecord(provenance);
+  const nextMmoomm = {
+    ...mmoommRest,
+    ...Object.keys(provenanceRest).length > 0 ? { provenance: provenanceRest } : {}
+  };
+  const { mmoomm: _mmoomm, ...metadataRest } = metadata;
+  return Object.keys(nextMmoomm).length > 0 ? { ...metadataRest, mmoomm: nextMmoomm } : metadataRest;
+};
+var projectEditorSceneMetadata = (metadata, entities) => {
+  const ships = entities.filter((entity) => entity.name === "MMOOMM Ship" && entity.enabled === true && entity.renderable === true);
+  const stations = entities.filter((entity) => entity.name === "MMOOMM Station" && entity.enabled === true && entity.renderable === true);
+  const [ship] = ships;
+  const [station] = stations;
+  if (ships.length !== 1 || stations.length !== 1 || !ship || !station)
+    return stripMmoommRuntimeSceneMetadata(metadata);
+  const enabledCameras = entities.filter((entity) => entity.name === "MMOOMM Follow Camera" && entity.enabled === true);
+  const camera = enabledCameras.length === 1 ? enabledCameras[0] : void 0;
+  const existingMmoomm = asRecord(metadata?.mmoomm);
+  const objects = [
+    {
+      id: ship.id,
+      position: toRuntimeVector3(ship.position ?? [0, 0, 0]),
+      scale: toRuntimeVector3(ship.scale ?? [12, 4, 4]),
+      selectable: true
+    },
+    {
+      id: station.id,
+      position: toRuntimeVector3(station.position ?? [72, 0, -48]),
+      scale: toRuntimeVector3(station.scale ?? [48, 16, 16]),
+      selectable: true,
+      guard: true
+    },
+    ...camera ? [
+      {
+        id: camera.id,
+        role: "camera",
+        position: toRuntimeVector3(camera.position ?? [0, 28, 48]),
+        scale: { x: 1, y: 1, z: 1 },
+        selectable: false
+      }
+    ] : []
+  ];
+  return {
+    ...metadata,
+    mmoomm: {
+      ...existingMmoomm,
+      scene: {
+        ...asRecord(existingMmoomm.scene),
+        controlledObjectId: ship.id,
+        targetObjectId: station.id,
+        cruiseSpeed: 36,
+        intentDistance: 720,
+        objects
+      },
+      provenance: {
+        ...asRecord(existingMmoomm.provenance),
+        authoringFlow: "playcanvas-editor-native-scene"
+      }
+    }
+  };
+};
+var projectMmoommEditorSceneMetadata = (input) => {
+  const fallbackMetadata = isPlainRecord(input?.metadata) ? input.metadata : void 0;
+  const parsed = editorSceneMetadataProjectionInputSchema.safeParse(input);
+  if (!parsed.success)
+    return fallbackMetadata;
+  const metadata = isPlainRecord(parsed.data.metadata) ? parsed.data.metadata : void 0;
+  return projectEditorSceneMetadata(metadata, parsed.data.entities);
+};
+exports.projectMmoommEditorSceneMetadata = projectMmoommEditorSceneMetadata;
 var normalizeMmoommRuntimeMetadata = (value) => {
   const parsed = exports.mmoommRuntimeMetadataSchema.safeParse(value);
   if (!parsed.success)

@@ -1,5 +1,5 @@
 import type { MmoommRuntimeScene, MmoommVisualLabScene } from '@teknokomo/mmoomm-playcanvas/contracts';
-import type { CanvasPickResult, PlayCanvasHostAdapter, PlayCanvasHostAdapterContext, PlayCanvasHostAdapterMount, PlayCanvasVector3Like } from '@teknokomo/platformo-react-contracts/playcanvas/host';
+import type { CanvasPickResult, PlayCanvasHostAdapter, PlayCanvasHostAdapterContext, PlayCanvasHostAdapterMount, PlayCanvasWidgetHostCapabilities, PlayCanvasVector3Like } from '@teknokomo/platformo-react-contracts/playcanvas/host';
 import type { MmoommParticipantSummary, MmoommRealtimeStatus } from '../realtime/contract.js';
 export type MmoommSceneObjectConfig = NonNullable<MmoommRuntimeScene['objects']>[number];
 export interface MmoommRuntimeSceneConfig {
@@ -27,6 +27,7 @@ export interface MmoommPlayCanvasRuntimeOptions {
     sceneConfig?: MmoommRuntimeSceneConfig;
     visualLabScene?: MmoommVisualLabScene;
     requiresRuntimeModule?: boolean;
+    widgetCapabilities: PlayCanvasWidgetHostCapabilities;
     onRealtimeStatus?(status: MmoommRealtimeStatus): void;
     onParticipantSummary?(summary: MmoommParticipantSummary): void;
     onLocalShipAssigned?(assigned: boolean): void;
@@ -34,5 +35,7 @@ export interface MmoommPlayCanvasRuntimeOptions {
 export interface MmoommVisualLabAdapterOptions {
     visualLabScene: MmoommVisualLabScene;
     requiresRuntimeModule: boolean;
+    runtimeAccessMode: 'member' | 'public';
+    widgetCapabilities: PlayCanvasWidgetHostCapabilities;
 }
 //# sourceMappingURL=contract.d.ts.map

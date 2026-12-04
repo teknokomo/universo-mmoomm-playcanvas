@@ -30,10 +30,14 @@ const createHostRuntimeFixture = () => {
     constructor(name) {
       this.name = name
       this.position = { x: 0, y: 0, z: 0 }
+      this.children = []
       this.enabled = true
     }
-    addComponent() {}
+    addComponent(componentType, attributes = {}) {
+      if (componentType === 'render') this.render = { type: attributes.type }
+    }
     setEulerAngles() {}
+    setLocalEulerAngles() {}
     setPosition(x, y, z) {
       Object.assign(this.position, { x, y, z })
     }
@@ -41,6 +45,9 @@ const createHostRuntimeFixture = () => {
       this.setPosition(x, y, z)
     }
     setLocalScale() {}
+    addChild(entity) {
+      this.children.push(entity)
+    }
     getPosition() {
       return this.position
     }
@@ -148,7 +155,7 @@ test('browser descriptor matches the Node adapter manifest and the server descri
   assert.deepEqual(cjsAdapterManifest, nodeAdapterManifest)
 })
 
-test('browser adapter exposes metadata normalization and a host contract factory', () => {
+test('browser adapter projects runtime metadata and exposes a host contract factory', () => {
   const browserAdapter = browserAdapterModule.createBrowserProductRuntimeAdapter({})
   const metadata = {
     productId: 'universo-mmoomm',
@@ -163,8 +170,14 @@ test('browser adapter exposes metadata normalization and a host contract factory
   }
 
   assert.equal(browserAdapter.descriptor.adapterAbiVersion, BROWSER_ADAPTER_ABI_VERSION)
-  assert.equal(typeof browserAdapter.normalizeRuntimeMetadata, 'function')
-  assert.deepEqual(browserAdapter.normalizeRuntimeMetadata(metadata), metadata)
+  assert.deepEqual(browserAdapter.projectRuntimeConfiguration({ source: 'manifest', value: metadata }), {
+    sceneObjects: [{ id: 'ship', position: { x: 0, y: 0, z: 0 }, scale: { x: 1, y: 1, z: 1 } }],
+    controlledObjectId: 'ship',
+    sceneAvailable: true,
+    productConfiguration: {},
+    attachManifestScripts: true,
+    realtimeEnabled: true
+  })
   assert.equal(typeof browserAdapter.createHostAdapter, 'function')
   assert.equal(typeof browserAdapterModule.createHostAdapter, 'function')
 })
@@ -178,7 +191,12 @@ test('browser host adapter consumes the engine namespace supplied by the host', 
     moduleCodename: null,
     runtimeAccessMode: 'member',
     sceneObjects: [{ id: 'controlled', position: { x: 0, y: 0, z: 0 }, scale: { x: 2, y: 2, z: 2 } }],
-    controlledObjectId: 'controlled'
+    controlledObjectId: 'controlled',
+    productConfiguration: {},
+    attachManifestScripts: true,
+    realtimeEnabled: true,
+    requiresRuntimeModule: false,
+    widgetCapabilities: { createUuidV7: () => '0190a9b5-3cde-7abc-8def-0123456789a0' }
   })
 
   assert.equal(hostAdapter.contractVersion, PLAYCANVAS_HOST_CONTRACT_VERSION)
@@ -187,6 +205,13 @@ test('browser host adapter consumes the engine namespace supplied by the host', 
 
   assert.equal(canvas.dataset.realtimeStatus, 'unavailable')
   assert.equal(mount.entities.get('controlled') instanceof Entity, true)
+  assert.deepEqual(
+    mount.entities
+      .get('controlled')
+      .children.map((part) => part.render?.type)
+      .sort(),
+    ['box', 'box', 'cone', 'sphere']
+  )
   assert.equal(typeof mount.hostBridge?.sendMessage, 'function')
   assert.equal(typeof mount.hostBridge?.pickAt, 'function')
   assert.equal(Object.hasOwn(mount.hostBridge ?? {}, 'sendIntent'), false)
@@ -237,9 +262,12 @@ test('browser host adapter selects the Visual Linkup runtime for a published vis
     moduleCodename: null,
     runtimeAccessMode: 'member',
     sceneObjects: [],
-    controlledObjectId: 'controlled',
-    visualLabScene,
-    requiresRuntimeModule: true
+    controlledObjectId: '',
+    productConfiguration: { visualLabScene },
+    attachManifestScripts: false,
+    realtimeEnabled: false,
+    requiresRuntimeModule: false,
+    widgetCapabilities: { createUuidV7: () => '0190a9b5-3cde-7abc-8def-0123456789a0' }
   })
 
   const mount = hostAdapter.mount({ app, canvas, container: {}, engine })

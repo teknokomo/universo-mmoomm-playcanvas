@@ -91,7 +91,7 @@ export const mountVisualLinkupLabRuntime = ({
   canvas,
   visualLabScene,
   requiresRuntimeModule
-}: VisualLinkupLabRuntimeMountOptions): PlayCanvasHostAdapterMount => {
+}: VisualLinkupLabRuntimeMountOptions): PlayCanvasHostAdapterMount & { focusVariant(slug: string): void } => {
   let disposed = false
   canvas.style.backgroundColor = '#030303'
   const ownedMaterials: Array<{ destroy?: () => void }> = []
@@ -266,7 +266,7 @@ export const mountVisualLinkupLabRuntime = ({
     canvas.dataset.visualLabSelectedVariant = resolveInitialVariantSlug(visualLabScene) ?? 'overview'
     canvas.dataset.visualLabVisibleObjectCount = String(visualLabScene.objects.length)
   }
-  const focusVariant = (slug: string) => {
+  const focusVariantScene = (slug: string) => {
     const visibleObjects = visualLabScene.objects.filter((object) => object.variant === slug)
     const focusedObjects = visibleObjects.length > 0 ? visibleObjects : visualLabScene.objects
     const bounds = resolveVisualLabBounds(focusedObjects)
@@ -316,11 +316,9 @@ export const mountVisualLinkupLabRuntime = ({
     }
     updateLabCamera()
   }
-  const handleVariantFocus = (event: Event) => {
-    if (disposed) return
-    const slug = (event as CustomEvent<string>).detail
-    if (!slug) return
-    focusVariant(slug)
+  const focusVariant = (slug: string): void => {
+    if (disposed || !slug) return
+    focusVariantScene(slug)
     updateLabCamera()
   }
   const handleCameraDrag = (deltaX: number, deltaY: number) => {
@@ -341,7 +339,6 @@ export const mountVisualLinkupLabRuntime = ({
     updateLabCamera()
   }
 
-  canvas.addEventListener('playcanvas-visual-lab-focus-variant', handleVariantFocus)
   focusOverview()
   updateLabCamera()
   canvas.dataset.runtimeSceneMode = 'visual_lab'
@@ -353,6 +350,7 @@ export const mountVisualLinkupLabRuntime = ({
 
   return {
     entities: new Map(),
+    focusVariant,
     onCameraControl: handleCameraControl,
     onCameraDrag: handleCameraDrag,
     onWheelZoom: handleWheelZoom,
@@ -360,7 +358,6 @@ export const mountVisualLinkupLabRuntime = ({
     dispose: () => {
       if (disposed) return
       disposed = true
-      canvas.removeEventListener('playcanvas-visual-lab-focus-variant', handleVariantFocus)
       for (const entity of ownedEntities) entity.destroy()
       ownedEntities.length = 0
       for (const material of ownedMaterials) material.destroy?.()

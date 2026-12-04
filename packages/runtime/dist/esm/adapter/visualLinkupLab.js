@@ -205,7 +205,7 @@ export const mountVisualLinkupLabRuntime = ({ app, canvas, visualLabScene, requi
         canvas.dataset.visualLabSelectedVariant = resolveInitialVariantSlug(visualLabScene) ?? 'overview';
         canvas.dataset.visualLabVisibleObjectCount = String(visualLabScene.objects.length);
     };
-    const focusVariant = (slug) => {
+    const focusVariantScene = (slug) => {
         const visibleObjects = visualLabScene.objects.filter((object) => object.variant === slug);
         const focusedObjects = visibleObjects.length > 0 ? visibleObjects : visualLabScene.objects;
         const bounds = resolveVisualLabBounds(focusedObjects);
@@ -262,13 +262,10 @@ export const mountVisualLinkupLabRuntime = ({ app, canvas, visualLabScene, requi
         }
         updateLabCamera();
     };
-    const handleVariantFocus = (event) => {
-        if (disposed)
+    const focusVariant = (slug) => {
+        if (disposed || !slug)
             return;
-        const slug = event.detail;
-        if (!slug)
-            return;
-        focusVariant(slug);
+        focusVariantScene(slug);
         updateLabCamera();
     };
     const handleCameraDrag = (deltaX, deltaY) => {
@@ -285,7 +282,6 @@ export const mountVisualLinkupLabRuntime = ({ app, canvas, visualLabScene, requi
         labCameraState.distance = zoomFollowCamera(labCameraState.distance, direction === 'in' ? -12 : 12, labCameraState.minDistance, labCameraState.maxDistance);
         updateLabCamera();
     };
-    canvas.addEventListener('playcanvas-visual-lab-focus-variant', handleVariantFocus);
     focusOverview();
     updateLabCamera();
     canvas.dataset.runtimeSceneMode = 'visual_lab';
@@ -296,6 +292,7 @@ export const mountVisualLinkupLabRuntime = ({ app, canvas, visualLabScene, requi
     canvas.dataset.runtimeModuleExecuted = requiresRuntimeModule ? 'true' : 'not_required';
     return {
         entities: new Map(),
+        focusVariant,
         onCameraControl: handleCameraControl,
         onCameraDrag: handleCameraDrag,
         onWheelZoom: handleWheelZoom,
@@ -304,7 +301,6 @@ export const mountVisualLinkupLabRuntime = ({ app, canvas, visualLabScene, requi
             if (disposed)
                 return;
             disposed = true;
-            canvas.removeEventListener('playcanvas-visual-lab-focus-variant', handleVariantFocus);
             for (const entity of ownedEntities)
                 entity.destroy();
             ownedEntities.length = 0;
