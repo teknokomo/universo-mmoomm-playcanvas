@@ -1,0 +1,20 @@
+import type { PlayCanvasWidgetActionModel, PlayCanvasWidgetRealtimeStatus, PlayCanvasWidgetText } from '@teknokomo/platformo-react-contracts/playcanvas/host';
+declare const localized: (key: string, defaultValue: string, values?: PlayCanvasWidgetText["values"]) => PlayCanvasWidgetText;
+declare const textValue: (defaultValue: string, translations?: Readonly<Record<string, string>>) => PlayCanvasWidgetText;
+declare const STATUS_TEXT: Record<PlayCanvasWidgetRealtimeStatus, PlayCanvasWidgetText>;
+declare const CAMERA_ACTIONS: readonly PlayCanvasWidgetActionModel[];
+declare const resolveErrorCode: (error: unknown) => string | null;
+declare const isReducedMotion: () => boolean;
+declare const queryKeyPrefix: readonly ["economy-summary"];
+declare const NOMENCLATURE_LABEL_KEYS: Readonly<Record<string, string>>;
+declare const UNIT_LABEL_KEYS: Readonly<Record<string, string>>;
+declare const OPERATION_TYPE_KEYS: Readonly<Record<string, string>>;
+declare const parseTradeQuantity: (value: string) => number | null;
+declare const formatAmount: (value: number) => string;
+declare const formatCurrencyAmount: (value: number, currency: string) => string;
+declare const formatOperationTimestamp: (value: string) => string;
+declare const nomenclatureLabel: (code: string, fallbackName: string) => PlayCanvasWidgetText;
+declare const unitLabel: (unit: string) => PlayCanvasWidgetText;
+declare const tradeErrorText: (error: unknown) => PlayCanvasWidgetText;
+export { CAMERA_ACTIONS, NOMENCLATURE_LABEL_KEYS, OPERATION_TYPE_KEYS, STATUS_TEXT, UNIT_LABEL_KEYS, formatAmount, formatCurrencyAmount, formatOperationTimestamp, isReducedMotion, localized, nomenclatureLabel, parseTradeQuantity, queryKeyPrefix, resolveErrorCode, textValue, tradeErrorText, unitLabel };
+//# sourceMappingURL=widgetControllerText.d.ts.map

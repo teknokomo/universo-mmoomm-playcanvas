@@ -1,0 +1,159 @@
+{
+  "name": "@teknokomo/mmoomm-playcanvas",
+  "version": "0.1.0",
+  "private": true,
+  "packageManager": "pnpm@12.4.1",
+  "type": "module",
+  "main": "./adapter.cjs",
+  "module": "./adapter.mjs",
+  "types": "./adapter.d.ts",
+  "bin": {
+    "mmoomm-generator": "./tools/bundle/generator-cli.mjs",
+    "mmoomm-bundle": "./tools/write-back/write-back-cli.mjs",
+    "mmoomm-bundle-archive": "./tools/bundle/archive-cli.mjs"
+  },
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./adapter.d.ts",
+        "default": "./adapter.mjs"
+      },
+      "require": {
+        "types": "./adapter.d.ts",
+        "default": "./adapter.cjs"
+      }
+    },
+    "./contracts": {
+      "import": {
+        "types": "./packages/contracts/dist/esm/index.d.ts",
+        "default": "./packages/contracts/dist/esm/index.js"
+      },
+      "require": {
+        "types": "./packages/contracts/dist/cjs/index.d.cts",
+        "default": "./packages/contracts/dist/cjs/index.js"
+      }
+    },
+    "./authoring": {
+      "import": {
+        "types": "./packages/contracts/dist/esm/authoring/index.d.ts",
+        "default": "./packages/contracts/dist/esm/authoring/index.js"
+      },
+      "require": {
+        "types": "./packages/contracts/dist/cjs/authoring/index.d.cts",
+        "default": "./packages/contracts/dist/cjs/authoring/index.js"
+      }
+    },
+    "./authoring/generator": {
+      "import": {
+        "types": "./packages/contracts/dist/esm/authoring/generator.d.ts",
+        "default": "./packages/contracts/dist/esm/authoring/generator.js"
+      },
+      "require": {
+        "types": "./packages/contracts/dist/cjs/authoring/generator.d.cts",
+        "default": "./packages/contracts/dist/cjs/authoring/generator.js"
+      }
+    },
+    "./authoring/write-back": {
+      "import": {
+        "types": "./packages/contracts/dist/esm/authoring/write-back.d.ts",
+        "default": "./packages/contracts/dist/esm/authoring/write-back.js"
+      },
+      "require": {
+        "types": "./packages/contracts/dist/cjs/authoring/write-back.d.cts",
+        "default": "./packages/contracts/dist/cjs/authoring/write-back.js"
+      }
+    },
+    "./server-policy": {
+      "import": {
+        "types": "./packages/server-policy/dist/esm/index.d.ts",
+        "default": "./packages/server-policy/dist/esm/index.js"
+      },
+      "require": {
+        "types": "./packages/server-policy/dist/cjs/index.d.cts",
+        "default": "./packages/server-policy/dist/cjs/index.js"
+      }
+    },
+    "./runtime": {
+      "import": {
+        "types": "./packages/runtime/dist/esm/index.d.ts",
+        "default": "./packages/runtime/dist/esm/index.js"
+      },
+      "require": {
+        "types": "./packages/runtime/dist/cjs/index.d.cts",
+        "default": "./packages/runtime/dist/cjs/index.js"
+      }
+    },
+    "./authoring/package.json": "./packages/authoring/package.json",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "adapter.cjs",
+    "adapter.mjs",
+    "adapter.d.ts",
+    "packages/contracts/dist",
+    "packages/server-policy/dist",
+    "packages/runtime/dist",
+    "packages/authoring/package.json",
+    "packages/authoring/projects",
+    "packages/authoring/src",
+    "packages/authoring/modules",
+    "tools/bundle",
+    "tools/write-back",
+    "NOTICE.md",
+    "SECURITY.md",
+    "sbom.cdx.json"
+  ],
+  "sideEffects": false,
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "build": "turbo run build && node tools/bundle/build-cli.mjs && node tools/bundle/build-node-adapter.mjs",
+    "test": "turbo run test && node tools/bundle/build-cli.mjs && node tools/bundle/build-node-adapter.mjs && node --disable-warning=ExperimentalWarning --experimental-strip-types --test tools/bundle/*.test.mjs tools/write-back/*.test.mjs",
+    "test:fast": "turbo run test lint typecheck && node tools/bundle/build-cli.mjs && node tools/bundle/build-node-adapter.mjs && node --disable-warning=ExperimentalWarning --experimental-strip-types --test tools/bundle/*.test.mjs tools/write-back/*.test.mjs",
+    "test:bundle": "pnpm --filter @teknokomo/mmoomm-contracts build && pnpm --filter @teknokomo/mmoomm-runtime build && pnpm --filter @teknokomo/mmoomm-server-policy build && node tools/bundle/build-cli.mjs && node tools/bundle/build-node-adapter.mjs && node --test tools/bundle/*.test.mjs",
+    "test:write-back": "node tools/bundle/build-cli.mjs && node --disable-warning=ExperimentalWarning --experimental-strip-types --test tools/write-back/*.test.mjs",
+    "test:packed-consumer": "npm exec --yes --package=node@22.12.0 -- node tools/bundle/packed-consumer.mjs",
+    "test:sbom": "node --test tools/scripts/sbomCanonical.test.mjs",
+    "lint": "turbo run lint",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "generate:sbom": "pnpm sbom --sbom-format cyclonedx --out sbom.cdx.json",
+    "bundle:validate": "node tools/bundle/validate.mjs",
+    "bundle:generate": "node tools/bundle/build-cli.mjs && node tools/bundle/generator-cli.mjs",
+    "docs:check": "node tools/scripts/check-docs.mjs"
+  },
+  "dependencies": {
+    "@colyseus/schema": "4.0.31",
+    "@teknokomo/mmoomm-contracts": "workspace:*",
+    "fflate": "0.8.3",
+    "json-stable-stringify": "1.3.0",
+    "playcanvas": "2.21.4",
+    "yauzl": "3.4.0",
+    "zod": "4.6.7"
+  },
+  "peerDependencies": {
+    "@colyseus/sdk": "0.17.43",
+    "@teknokomo/platformo-react-contracts": "0.1.0"
+  },
+  "peerDependenciesMeta": {
+    "@colyseus/sdk": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@teknokomo/platformo-react-contracts": "git+https://github.com/teknokomo/universo-platformo-react-contracts.git#baaba7d15e6477c03837feb9f846ee93cda64f28",
+    "@typescript-eslint/eslint-plugin": "8.56.1",
+    "@typescript-eslint/parser": "8.56.1",
+    "esbuild": "0.28.2",
+    "eslint": "8.57.1",
+    "prettier": "^2.7.1",
+    "turbo": "2.10.12",
+    "typescript": "^5.8.3"
+  },
+  "license": "SEE LICENSE IN LICENSE.md"
+}

@@ -1,0 +1,22 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "module": "CommonJS",
+    "moduleResolution": "Node",
+    "outDir": "dist/cjs",
+    "rootDir": "src",
+    "declaration": true,
+    "declarationMap": true,
+    "sourceMap": true,
+    "paths": {
+      "@teknokomo/mmoomm-playcanvas/contracts": ["../contracts/dist/cjs/index.d.cts"],
+      "@teknokomo/mmoomm-contracts/colyseus": ["../contracts/dist/cjs/colyseus/index.d.cts"],
+      "@teknokomo/mmoomm-contracts/playcanvas": ["../contracts/dist/cjs/playcanvas/index.d.cts"],
+      "@teknokomo/platformo-react-contracts/playcanvas/host": [
+        "./node_modules/@teknokomo/platformo-react-contracts/dist/types/playcanvas/host/index.d.ts"
+      ]
+    }
+  },
+  "include": ["src/**/*.ts"],
+  "exclude": ["src/**/__tests__/**", "src/browser.ts", "src/browser/**"]
+}

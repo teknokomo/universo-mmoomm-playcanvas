@@ -1,0 +1,304 @@
+{
+  "schemaVersion": "1",
+  "settings": {
+    "priority_scripts": [],
+    "physics": {
+      "gravity": [0, -9.81, 0]
+    },
+    "render": {
+      "global_ambient": [0.2, 0.2, 0.2],
+      "skybox": null,
+      "skyType": "infinite",
+      "skyMeshPosition": [0, 0, 0],
+      "skyMeshRotation": [0, 0, 0],
+      "skyMeshScale": [1, 1, 1],
+      "skyCenter": [0, 0, 0],
+      "skyboxIntensity": 1,
+      "skyboxRotation": [0, 0, 0],
+      "skyboxMip": 0,
+      "skyDepthWrite": false,
+      "clusteredLightingEnabled": true,
+      "lightingCells": [10, 3, 10],
+      "lightingMaxLightsPerCell": 255,
+      "lightingCookiesEnabled": true,
+      "lightingCookieAtlasResolution": 2048,
+      "lightingShadowsEnabled": true,
+      "lightingShadowAtlasResolution": 2048,
+      "lightingShadowType": 0,
+      "lightingAreaLightsEnabled": true,
+      "tonemapping": 0,
+      "exposure": 1,
+      "gamma_correction": 1,
+      "fog": "none",
+      "fog_start": 1,
+      "fog_end": 1000,
+      "fog_density": 0,
+      "fog_color": [0, 0, 0]
+    }
+  },
+  "entities": [
+    {
+      "id": "root",
+      "name": "Root",
+      "parentId": null,
+      "enabled": true,
+      "position": [0, 0, 0],
+      "rotation": [0, 0, 0],
+      "scale": [1, 1, 1],
+      "components": {},
+      "metadata": {},
+      "children": ["mmoomm-ship", "mmoomm-station", "mmoomm-follow-camera", "mmoomm-key-light"]
+    },
+    {
+      "id": "mmoomm-ship",
+      "name": "MMOOMM Ship",
+      "parentId": "root",
+      "enabled": true,
+      "position": [18, 3, -9],
+      "rotation": [0, 0, 0],
+      "scale": [12, 4, 4],
+      "components": {
+        "render": {
+          "enabled": true,
+          "type": "box",
+          "asset": null,
+          "materialAssets": [null],
+          "layers": [0],
+          "castShadows": true,
+          "receiveShadows": true,
+          "castShadowsLightmap": true,
+          "lightmapped": false,
+          "isStatic": false,
+          "batchGroupId": null,
+          "rootBone": null
+        },
+        "script": {
+          "enabled": true,
+          "scripts": {
+            "flightControl": {
+              "enabled": true,
+              "attributes": {
+                "controlledEntityId": "mmoomm-ship",
+                "guardBoxes": [
+                  {
+                    "center": {
+                      "x": 72,
+                      "y": 0,
+                      "z": -48
+                    },
+                    "halfExtents": {
+                      "x": 24,
+                      "y": 8,
+                      "z": 8
+                    }
+                  }
+                ],
+                "shipHalfExtents": {
+                  "x": 6,
+                  "y": 2,
+                  "z": 2
+                }
+              }
+            },
+            "remoteShips": {
+              "enabled": true,
+              "attributes": {
+                "controlledEntityId": "mmoomm-ship",
+                "fallbackScale": {
+                  "x": 12,
+                  "y": 4,
+                  "z": 4
+                },
+                "shipHalfExtents": {
+                  "x": 6,
+                  "y": 2,
+                  "z": 2
+                }
+              }
+            }
+          },
+          "order": ["flightControl", "remoteShips"]
+        }
+      },
+      "metadata": {},
+      "children": []
+    },
+    {
+      "id": "mmoomm-station",
+      "name": "MMOOMM Station",
+      "parentId": "root",
+      "enabled": true,
+      "position": [72, 0, -48],
+      "rotation": [0, 0, 0],
+      "scale": [48, 16, 16],
+      "components": {
+        "render": {
+          "enabled": true,
+          "type": "box",
+          "asset": null,
+          "materialAssets": [null],
+          "layers": [0],
+          "castShadows": true,
+          "receiveShadows": true,
+          "castShadowsLightmap": true,
+          "lightmapped": false,
+          "isStatic": false,
+          "batchGroupId": null,
+          "rootBone": null
+        }
+      },
+      "metadata": {},
+      "children": []
+    },
+    {
+      "id": "mmoomm-follow-camera",
+      "name": "MMOOMM Follow Camera",
+      "parentId": "root",
+      "enabled": true,
+      "position": [0, 28, 48],
+      "rotation": [-20, 180, 0],
+      "scale": [1, 1, 1],
+      "components": {
+        "camera": {
+          "enabled": true,
+          "clearColor": [0.02, 0.025, 0.035, 1]
+        },
+        "script": {
+          "enabled": true,
+          "scripts": {
+            "followCamera": {
+              "enabled": true,
+              "attributes": {
+                "controlledEntityId": "mmoomm-ship",
+                "guardBoxes": [
+                  {
+                    "center": {
+                      "x": 72,
+                      "y": 0,
+                      "z": -48
+                    },
+                    "halfExtents": {
+                      "x": 24,
+                      "y": 8,
+                      "z": 8
+                    }
+                  }
+                ]
+              }
+            }
+          },
+          "order": ["followCamera"]
+        }
+      },
+      "metadata": {},
+      "children": []
+    },
+    {
+      "id": "mmoomm-key-light",
+      "name": "MMOOMM Key Light",
+      "parentId": "root",
+      "enabled": true,
+      "position": [0, 32, 0],
+      "rotation": [45, 45, 0],
+      "scale": [1, 1, 1],
+      "components": {
+        "light": {
+          "enabled": true,
+          "type": "directional",
+          "color": [1, 1, 1],
+          "intensity": 2,
+          "castShadows": false,
+          "isStatic": false,
+          "bake": false,
+          "bakeDir": true,
+          "affectDynamic": true,
+          "affectLightmapped": false,
+          "affectSpecularity": true,
+          "shadowUpdateMode": 2,
+          "shape": 0,
+          "shadowType": 0,
+          "numCascades": 1,
+          "cascadeDistribution": 0.5,
+          "vsmBlurMode": 0,
+          "vsmBlurSize": 5,
+          "vsmBias": 0.0025,
+          "penumbraSize": 1,
+          "penumbraFalloff": 1,
+          "cookieAsset": null,
+          "cookieIntensity": 1,
+          "cookieFalloff": true,
+          "cookieChannel": "rgb",
+          "cookieAngle": 0,
+          "cookieScale": [1, 1],
+          "cookieOffset": [0, 0],
+          "layers": [0],
+          "shadowIntensity": 1
+        }
+      },
+      "metadata": {},
+      "children": []
+    }
+  ],
+  "assets": [],
+  "metadata": {
+    "savedBy": "universo-playcanvas-editor-bridge",
+    "productId": "universo-mmoomm",
+    "mmoomm": {
+      "scene": {
+        "controlledObjectId": "mmoomm-ship",
+        "targetObjectId": "mmoomm-station",
+        "cruiseSpeed": 36,
+        "intentDistance": 720,
+        "objects": [
+          {
+            "id": "mmoomm-ship",
+            "position": {
+              "x": 18,
+              "y": 3,
+              "z": -9
+            },
+            "scale": {
+              "x": 12,
+              "y": 4,
+              "z": 4
+            },
+            "selectable": true
+          },
+          {
+            "id": "mmoomm-station",
+            "position": {
+              "x": 72,
+              "y": 0,
+              "z": -48
+            },
+            "scale": {
+              "x": 48,
+              "y": 16,
+              "z": 16
+            },
+            "selectable": true,
+            "guard": true
+          },
+          {
+            "id": "mmoomm-follow-camera",
+            "role": "camera",
+            "position": {
+              "x": 0,
+              "y": 28,
+              "z": 48
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            },
+            "selectable": false
+          }
+        ]
+      },
+      "provenance": {
+        "authoringFlow": "playcanvas-editor-native-scene"
+      }
+    }
+  }
+}

@@ -1,0 +1,1 @@
+{"version":3,"file":"adapter.js","sourceRoot":"","sources":["../../../src/colyseus/adapter.ts"],"names":[],"mappings":"AAAA,OAAO,EAAE,yBAAyB,EAAE,MAAM,UAAU,CAAA;AACpD,OAAO,EAAE,+BAA+B,EAAE,MAAM,YAAY,CAAA;AAE5D,uFAAuF;AACvF,MAAM,CAAC,MAAM,yBAAyB,GAAG,GAAG,EAAE,CAAC,CAAC;IAC9C,QAAQ,EAAE,+BAA+B;IACzC,mBAAmB,EAAE,yBAAyB;CAC/C,CAAC,CAAA"}

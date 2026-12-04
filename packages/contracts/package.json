@@ -1,0 +1,107 @@
+{
+  "name": "@teknokomo/mmoomm-contracts",
+  "version": "0.1.0",
+  "type": "module",
+  "main": "./dist/cjs/index.js",
+  "module": "./dist/esm/index.js",
+  "types": "./dist/esm/index.d.ts",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/esm/index.d.ts",
+        "default": "./dist/esm/index.js"
+      },
+      "require": {
+        "types": "./dist/cjs/index.d.cts",
+        "default": "./dist/cjs/index.js"
+      }
+    },
+    "./authoring": {
+      "import": {
+        "types": "./dist/esm/authoring/index.d.ts",
+        "default": "./dist/esm/authoring/index.js"
+      },
+      "require": {
+        "types": "./dist/cjs/authoring/index.d.cts",
+        "default": "./dist/cjs/authoring/index.js"
+      }
+    },
+    "./authoring/generator": {
+      "import": {
+        "types": "./dist/esm/authoring/generator.d.ts",
+        "default": "./dist/esm/authoring/generator.js"
+      },
+      "require": {
+        "types": "./dist/cjs/authoring/generator.d.cts",
+        "default": "./dist/cjs/authoring/generator.js"
+      }
+    },
+    "./authoring/write-back": {
+      "import": {
+        "types": "./dist/esm/authoring/write-back.d.ts",
+        "default": "./dist/esm/authoring/write-back.js"
+      },
+      "require": {
+        "types": "./dist/cjs/authoring/write-back.d.cts",
+        "default": "./dist/cjs/authoring/write-back.js"
+      }
+    },
+    "./economy": {
+      "import": {
+        "types": "./dist/esm/economy/index.d.ts",
+        "default": "./dist/esm/economy/index.js"
+      },
+      "require": {
+        "types": "./dist/cjs/economy/index.d.cts",
+        "default": "./dist/cjs/economy/index.js"
+      }
+    },
+    "./playcanvas": {
+      "import": {
+        "types": "./dist/esm/playcanvas/index.d.ts",
+        "default": "./dist/esm/playcanvas/index.js"
+      },
+      "require": {
+        "types": "./dist/cjs/playcanvas/index.d.cts",
+        "default": "./dist/cjs/playcanvas/index.js"
+      }
+    },
+    "./colyseus": {
+      "import": {
+        "types": "./dist/esm/colyseus/index.d.ts",
+        "default": "./dist/esm/colyseus/index.js"
+      },
+      "require": {
+        "types": "./dist/cjs/colyseus/index.d.cts",
+        "default": "./dist/cjs/colyseus/index.js"
+      }
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist"
+  ],
+  "sideEffects": false,
+  "scripts": {
+    "build": "node ../../scripts/build-package.mjs && node scripts/bundle-runtime-metadata.mjs && node scripts/generate-openapi.mjs",
+    "generate:openapi": "node scripts/generate-openapi.mjs",
+    "test": "vitest run",
+    "lint": "eslint src",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "json-stable-stringify": "1.3.0",
+    "zod": "4.6.7"
+  },
+  "peerDependencies": {
+    "@colyseus/schema": "4.0.31"
+  },
+  "devDependencies": {
+    "@colyseus/schema": "4.0.31",
+    "@types/json-stable-stringify": "1.2.0",
+    "esbuild": "0.28.2",
+    "typescript": "^5.8.3",
+    "vitest": "^4.1.6"
+  },
+  "license": "Omsk Open License"
+}

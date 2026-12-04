@@ -1,0 +1,592 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Universo MMOOMM Economy and Mining Runtime API",
+    "version": "0.1.0"
+  },
+  "paths": {
+    "/runtime/economy/summary": {
+      "get": {
+        "operationId": "getEconomySummary",
+        "responses": {
+          "200": {
+            "description": "Current wallet, cargo, market and operation state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EconomySummary"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/runtime/economy/trade": {
+      "post": {
+        "operationId": "tradeEconomyItem",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EconomyTradeRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Trade result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EconomyTradeResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/runtime/economy/mining/state": {
+      "get": {
+        "operationId": "getMiningState",
+        "responses": {
+          "200": {
+            "description": "Asteroid belt and mining constants",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EconomyMiningState"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/runtime/economy/mining/fire": {
+      "post": {
+        "operationId": "fireMiningTarget",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EconomyMineRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Mining result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EconomyMineResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "EconomyTradeRequest": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "stationId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "nomenclatureCode": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "quantity": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "nomenclatureCode",
+          "quantity"
+        ],
+        "additionalProperties": false
+      },
+      "EconomyTradeResponse": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "operationId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "walletBalance": {
+            "type": "number"
+          },
+          "cargo": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "nomenclatureCode": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "nomenclatureName": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "quantity": {
+                  "type": "number"
+                },
+                "unit": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "massKg": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "nomenclatureCode",
+                "nomenclatureName",
+                "quantity",
+                "unit",
+                "massKg"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "operationId",
+          "walletBalance",
+          "cargo"
+        ],
+        "additionalProperties": false
+      },
+      "EconomySummary": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "wallet": {
+            "type": "object",
+            "properties": {
+              "currency": {
+                "type": "string",
+                "minLength": 1
+              },
+              "balance": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "currency",
+              "balance"
+            ],
+            "additionalProperties": false
+          },
+          "cargo": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "nomenclatureCode": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "nomenclatureName": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "quantity": {
+                  "type": "number"
+                },
+                "unit": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "massKg": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "nomenclatureCode",
+                "nomenclatureName",
+                "quantity",
+                "unit",
+                "massKg"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "capacity": {
+            "type": "object",
+            "properties": {
+              "usedKg": {
+                "type": "number"
+              },
+              "maxKg": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "usedKg",
+              "maxKg"
+            ],
+            "additionalProperties": false
+          },
+          "market": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "nomenclatureCode": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "nomenclatureName": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "side": {
+                  "type": "string",
+                  "enum": [
+                    "sell",
+                    "buy"
+                  ]
+                },
+                "price": {
+                  "type": "number"
+                },
+                "unit": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "nomenclatureCode",
+                "nomenclatureName",
+                "side",
+                "price",
+                "unit"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "operations": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "type": {
+                  "type": "string"
+                },
+                "quantity": {
+                  "type": "number"
+                },
+                "total": {
+                  "type": "number"
+                },
+                "occurredAt": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "type",
+                "quantity",
+                "total",
+                "occurredAt"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "atStation": {
+            "type": "boolean"
+          },
+          "stationName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "wallet",
+          "cargo",
+          "capacity",
+          "market",
+          "operations",
+          "atStation",
+          "stationName"
+        ],
+        "additionalProperties": false
+      },
+      "EconomyMineRequest": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "asteroidCode": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          }
+        },
+        "required": [
+          "asteroidCode"
+        ],
+        "additionalProperties": false
+      },
+      "EconomyMineResponse": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "operationId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "asteroid": {
+            "type": "object",
+            "properties": {
+              "code": {
+                "type": "string",
+                "minLength": 1
+              },
+              "remainingQuantityKg": {
+                "type": "number",
+                "minimum": 0
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "Active",
+                  "Depleted"
+                ]
+              }
+            },
+            "required": [
+              "code",
+              "remainingQuantityKg",
+              "status"
+            ],
+            "additionalProperties": false
+          },
+          "chunks": {
+            "minItems": 1,
+            "maxItems": 3,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "massKg": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "scale": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                }
+              },
+              "required": [
+                "id",
+                "massKg",
+                "scale"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "cargo": {
+            "type": "object",
+            "properties": {
+              "usedKg": {
+                "type": "number",
+                "minimum": 0
+              },
+              "capacityKg": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              }
+            },
+            "required": [
+              "usedKg",
+              "capacityKg"
+            ],
+            "additionalProperties": false
+          },
+          "wallet": {
+            "type": "object",
+            "properties": {
+              "balance": {
+                "type": "number"
+              },
+              "currency": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "balance",
+              "currency"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "operationId",
+          "asteroid",
+          "chunks",
+          "cargo",
+          "wallet"
+        ],
+        "additionalProperties": false
+      },
+      "EconomyMiningState": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "asteroids": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "name": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "resourceCode": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "position": {
+                  "type": "object",
+                  "properties": {
+                    "x": {
+                      "type": "number"
+                    },
+                    "y": {
+                      "type": "number"
+                    },
+                    "z": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "x",
+                    "y",
+                    "z"
+                  ],
+                  "additionalProperties": false
+                },
+                "scale": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "totalQuantityKg": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "remainingQuantityKg": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "Active",
+                    "Depleted"
+                  ]
+                },
+                "visualVariant": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "code",
+                "name",
+                "resourceCode",
+                "position",
+                "scale",
+                "totalQuantityKg",
+                "remainingQuantityKg",
+                "status",
+                "visualVariant"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "constants": {
+            "type": "object",
+            "properties": {
+              "miningRadiusMeters": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "miningCooldownMs": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "chunkMassMinKg": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "chunkMassMaxKg": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "chunkVisualLifetimeMs": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "statePollMs": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              }
+            },
+            "required": [
+              "miningRadiusMeters",
+              "miningCooldownMs",
+              "chunkMassMinKg",
+              "chunkMassMaxKg",
+              "chunkVisualLifetimeMs",
+              "statePollMs"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "asteroids",
+          "constants"
+        ],
+        "additionalProperties": false
+      }
+    }
+  }
+}
