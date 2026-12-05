@@ -10,6 +10,14 @@ import type {
 
 export interface ProductRuntimeAdapterContext extends PlayCanvasRuntimeRoomContext {}
 
+export interface MmoommCommandPolicy {
+  readonly createMmoommGateTransferState: typeof import('./packages/server-policy/dist/esm/gateTransferPolicy.js').createMmoommGateTransferState
+  readonly transitionMmoommGateTransfer: typeof import('./packages/server-policy/dist/esm/gateTransferPolicy.js').transitionMmoommGateTransfer
+  readonly createMmoommControllerLeaseState: typeof import('./packages/server-policy/dist/esm/controllerLeasePolicy.js').createMmoommControllerLeaseState
+  readonly transitionMmoommControllerLease: typeof import('./packages/server-policy/dist/esm/controllerLeasePolicy.js').transitionMmoommControllerLease
+  readonly authorizeMmoommControllerWrite: typeof import('./packages/server-policy/dist/esm/controllerLeasePolicy.js').authorizeMmoommControllerWrite
+}
+
 /** Creates the exact-version Schema and authoritative MMOOMM room-policy adapter. */
 export function createProductRuntimeAdapter(): {
   manifest: typeof MMOOMM_RUNTIME_ADAPTER_MANIFEST & {
@@ -26,4 +34,5 @@ export function createProductRuntimeAdapter(): {
   resolveRoomIdentityConfiguration: PlayCanvasRuntimeRoomIdentityResolver['resolveRoomIdentityConfiguration']
   createSchemaClasses: typeof import('./packages/contracts/dist/esm/colyseus/schema').createMmoommSchemaClasses
   createRoomPolicy(context: PlayCanvasRuntimeRoomContext, capabilities: PlayCanvasRuntimeRoomCapabilities): PlayCanvasRuntimeRoomPolicy
+  createMmoommCommandPolicy(): MmoommCommandPolicy
 }

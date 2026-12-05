@@ -1,3 +1,4 @@
+/* global process */
 import { BROWSER_ADAPTER_ABI_VERSION } from '@teknokomo/platformo-react-contracts/playcanvas/host'
 import { createMmoommSchemaClasses } from '../../packages/contracts/dist/esm/colyseus/schema.js'
 import { MMOOMM_RUNTIME_ADAPTER_MANIFEST } from '../../packages/contracts/dist/esm/colyseus/protocol.js'
@@ -6,6 +7,12 @@ import {
   projectMmoommEditorSceneMetadata,
   resolveRuntimeSceneConfig
 } from '../../packages/contracts/dist/esm/playcanvas/mmoommRuntimeMetadata.js'
+import { transitionMmoommGateTransfer, createMmoommGateTransferState } from '../../packages/server-policy/dist/esm/gateTransferPolicy.js'
+import {
+  authorizeMmoommControllerWrite,
+  createMmoommControllerLeaseState,
+  transitionMmoommControllerLease
+} from '../../packages/server-policy/dist/esm/controllerLeasePolicy.js'
 import { createMmoommRoomPolicy, resolveRoomIdentityConfiguration } from '../../packages/server-policy/dist/esm/roomPolicy.js'
 import { createMmoommEconomyPolicy } from '../../packages/server-policy/dist/esm/economy/index.js'
 
@@ -31,6 +38,15 @@ export function createProductRuntimeAdapter() {
     createRoomPolicy(context, capabilities) {
       return createMmoommRoomPolicy(context, capabilities)
     },
-    createEconomyPolicy: createMmoommEconomyPolicy
+    createEconomyPolicy: createMmoommEconomyPolicy,
+    createMmoommCommandPolicy() {
+      return Object.freeze({
+        createMmoommGateTransferState,
+        transitionMmoommGateTransfer,
+        createMmoommControllerLeaseState,
+        transitionMmoommControllerLease,
+        authorizeMmoommControllerWrite
+      })
+    }
   }
 }
