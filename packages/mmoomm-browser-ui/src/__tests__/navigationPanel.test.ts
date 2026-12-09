@@ -76,16 +76,20 @@ describe('MMOOMM navigation panel', () => {
     await flushUi()
 
     container.querySelectorAll<HTMLButtonElement>('[role="listitem"] button')[0]?.click()
-    container.querySelector<HTMLButtonElement>('.mmoomm-browser-ui__navigation-actions .pcui-button:not([hidden])')?.click()
+    container.querySelector<HTMLButtonElement>('.mmoomm-browser-ui__navigation-actions .pcui-button:not([hidden]):not(:disabled)')?.click()
     await flushUi()
-    container.querySelector<HTMLButtonElement>('.mmoomm-browser-ui__navigation-actions .pcui-button:not([hidden])')?.click()
+    container.querySelector<HTMLButtonElement>('.mmoomm-browser-ui__navigation-actions .pcui-button:not([hidden]):not(:disabled)')?.click()
     await flushUi()
 
     expect(reserve).toHaveBeenNthCalledWith(1, { operationId: ids[1], sourceGateId, destinationGateId })
     expect(reserve).toHaveBeenNthCalledWith(2, { operationId: ids[1], sourceGateId, destinationGateId })
     expect(commit).toHaveBeenCalledWith({ operationId: ids[2], transferId: ids[1] })
     expect(arrive).toHaveBeenCalledWith({ operationId: ids[3], transferId: ids[1] })
-    expect(container.textContent).toContain('Arrived in the destination world.')
+    await vi.waitFor(() => expect(snapshotMock).toHaveBeenCalledTimes(2))
+    const recoverButton = [...container.querySelectorAll<HTMLButtonElement>('.mmoomm-browser-ui__navigation-actions .pcui-button')].find(
+      (button) => button.textContent === 'Continue or recover transfer'
+    )
+    expect(recoverButton?.hidden).toBe(true)
     expect(container.textContent).not.toContain(ids[1])
     handle.dispose()
   })

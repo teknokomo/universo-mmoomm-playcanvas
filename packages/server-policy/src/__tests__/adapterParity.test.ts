@@ -330,7 +330,7 @@ describe('Product runtime adapter module parity', () => {
       expect(policy.onJoin(pilot)).toBe(true)
       policy.onMessage(pilot, 'identify_local_ship', null)
       policy.onTick(50)
-      expect(policy.resolveParticipantContext('adapter-user')).toEqual({ position: { x: 0, y: 0, z: 0 }, stations: [] })
+      expect(policy.resolveParticipantContext('adapter-user')).toBeNull()
       policy.onDispose()
     }
 

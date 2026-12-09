@@ -214,8 +214,8 @@ describe('MMOOMM onboarding panel', () => {
     const harness = await mountPanel('en', baseSnapshot({ settingsConfigured: true, settings: savedSettings }), onSettingsApplied)
 
     expect(onSettingsApplied).toHaveBeenCalledWith(savedSettings)
-    expect(harness.container.querySelector('[data-onboarding-field="locale"]')).toHaveValue('ru')
-    expect(harness.container.querySelector('[data-onboarding-field="theme"]')).toHaveValue('dark')
+    expect(harness.container.querySelector<HTMLSelectElement>('[data-onboarding-field="locale"]')?.value).toBe('ru')
+    expect(harness.container.querySelector<HTMLSelectElement>('[data-onboarding-field="theme"]')?.value).toBe('dark')
     expect(harness.container.textContent).toContain('Профиль игрока актуален.')
   })
 

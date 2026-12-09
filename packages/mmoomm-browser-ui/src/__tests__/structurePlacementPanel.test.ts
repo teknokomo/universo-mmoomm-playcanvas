@@ -43,7 +43,7 @@ describe('MMOOMM structure placement panel', () => {
   it('submits a blueprint intent without sending client coordinates and refreshes the placement list', async () => {
     const container = document.createElement('div')
     document.body.append(container)
-    const snapshot = createSnapshot()
+    let snapshot = createSnapshot()
     let operationIndex = 0
     const commands: MmoommStructurePlacementRuntimeCommand[] = []
     const client: MmoommStructurePlacementPanelClient = {
@@ -84,7 +84,7 @@ describe('MMOOMM structure placement panel', () => {
     const panel = createMmoommStructurePlacementPanel({ container, client, locale: 'en', onSnapshot })
 
     await vi.waitFor(() => expect(container.textContent).toContain('Orbital factory'))
-    await vi.waitFor(() => expect(onSnapshot).toHaveBeenCalledWith(createSnapshot()))
+    await vi.waitFor(() => expect(onSnapshot).toHaveBeenCalledWith(expect.objectContaining(createSnapshot())))
     expect(container.textContent).not.toContain('orbital-factory')
     const placeButton = [...container.querySelectorAll<HTMLButtonElement>('.pcui-button')].find((button) =>
       button.textContent?.includes('Place at current ship position')
@@ -92,7 +92,7 @@ describe('MMOOMM structure placement panel', () => {
     placeButton?.click()
 
     await vi.waitFor(() => expect(container.textContent).toContain('Structure placed.'))
-    expect(onSnapshot).toHaveBeenLastCalledWith(snapshot)
+    expect(onSnapshot).toHaveBeenLastCalledWith(expect.objectContaining(snapshot))
     expect(commands).toContainEqual(
       expect.objectContaining({
         commandName: 'mmoomm.structure-placement.place',

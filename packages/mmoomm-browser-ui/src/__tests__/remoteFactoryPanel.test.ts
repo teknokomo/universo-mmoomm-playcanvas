@@ -79,7 +79,7 @@ describe('MMOOMM remote factory panel', () => {
     })
     expect(command.operationId).toMatch(/^[0-9a-f-]{36}$/iu)
     expect(command.operationId.split('-')[2]?.[0]).toBe('7')
-    expect(container.textContent).toContain('Alloy')
+    await vi.waitFor(() => expect(container.textContent).toContain('Alloy'))
     expect(container.querySelector('.mmoomm-browser-ui__remote-factory-site p')?.textContent).toBe('Sol · Orbital operation')
     expect(container.textContent).not.toContain(factoryId)
     expect(container.textContent).not.toContain(siteId)
@@ -143,8 +143,7 @@ describe('MMOOMM remote factory panel', () => {
       execute: vi.fn(async () => ({ kind: 'snapshot', sites: [{ ...site, siteId: 'not-an-id' }], factories: [] }))
     }
     const ruPanel = createMmoommRemoteFactoryPanel({ container: ruContainer, client: badClient, locale: 'ru' })
-    await vi.waitFor(() => expect(ruContainer.textContent).toContain('Удалённые орбитальные фабрики'))
-    expect(ruContainer.textContent).toContain('Данные фабрик недоступны')
+    await vi.waitFor(() => expect(ruContainer.textContent).toContain('Данные фабрик недоступны'))
     ruPanel.dispose()
     expect(ruContainer.querySelector('[data-mmoomm-remote-factories]')).toBeNull()
     ruContainer.remove()

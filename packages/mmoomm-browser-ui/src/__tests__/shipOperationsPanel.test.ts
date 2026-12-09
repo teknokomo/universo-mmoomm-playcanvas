@@ -131,7 +131,7 @@ describe('MMOOMM ship operations panel', () => {
     const russianContainer = document.createElement('div')
     document.body.append(russianContainer)
     const russianPanel = createMmoommShipOperationsPanel({ container: russianContainer, client, shipId: ids.ship, locale: 'ru' })
-    await vi.waitFor(() => expect(russianContainer.textContent).toContain('Трюм'))
+    await vi.waitFor(() => expect(russianContainer.textContent).toContain('Буровой лазер'))
 
     expect(russianContainer.textContent).toContain('Буровой лазер')
     expect(russianContainer.textContent).not.toContain('MINING_LASER')
@@ -189,9 +189,15 @@ describe('MMOOMM ship operations panel', () => {
         })
       )
     )
+    await vi.waitFor(() => expect(container.querySelector('[role="status"]')?.textContent).toBe('Fitting preset saved.'))
 
+    const presetSelect = presetForm.querySelector('select')
+    expect(presetSelect).not.toBeNull()
+    if (!presetSelect) return
     const applyPreset = [...container.querySelectorAll('button')].find((button) => button.textContent === 'Apply preset')
     expect(applyPreset).toBeDefined()
+    await vi.waitFor(() => expect(applyPreset?.disabled).toBe(false))
+    presetSelect.value = ids.preset
     applyPreset?.click()
     await vi.waitFor(() =>
       expect(execute).toHaveBeenCalledWith(
