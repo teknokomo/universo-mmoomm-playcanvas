@@ -1,3 +1,4 @@
+/* global structuredClone */
 import { Buffer } from 'node:buffer'
 import { createHash } from 'node:crypto'
 import stableStringify from 'json-stable-stringify'
@@ -240,7 +241,7 @@ const verifyProjects = (snapshot, inventory) => {
       throw new Error(`MMOOMM PlayCanvas scene payload does not match the trusted source: ${codename}`)
     }
     if (scene.payloadFile) {
-      const file = fileBytes(scene.payloadFile, expected.file, scene.payloadFile.hash, `PlayCanvas scene ${codename}`)
+      const file = fileBytes(scene.payloadFile, expected.file, expected.sha256, `PlayCanvas scene ${codename}`)
       let filePayload
       try {
         filePayload = JSON.parse(Buffer.from(file.snapshotContentBase64, 'base64').toString('utf8'))

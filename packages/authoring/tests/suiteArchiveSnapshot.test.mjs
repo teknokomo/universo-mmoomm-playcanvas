@@ -72,7 +72,7 @@ const inventory = {
         {
           codename: 'main-scene',
           file: 'scenes/main-scene.json',
-          sha256: hash('scene source'),
+          sha256: hash(JSON.stringify(scenePayload)),
           payloadSha256: hash(stableStringify(scenePayloadWithoutBindings)),
           authoringPayloadSha256: hash(stableStringify(scenePayload)),
           bindings: [binding]
@@ -288,6 +288,14 @@ test('rejects modified PlayCanvas source, scene payload, or script bindings', ()
   const modifiedBinding = createSnapshot()
   modifiedBinding.playcanvasProjects.sceneScriptBindings[0].attributeValues.speed = 1000
   assert.throws(() => prepareMmoommSuiteArchiveMetahubSnapshot(modifiedBinding, inventory), /script bindings/u)
+})
+
+test('rejects duplicate-key scene bytes even when the archived file declares its own matching hash', () => {
+  const snapshot = createSnapshot()
+  const duplicateKeyScene = JSON.stringify(scenePayload).replace('"schemaVersion":"1"', '"schemaVersion":"1","schemaVersion":"1"')
+  snapshot.playcanvasProjects.scenes[0].payloadFile = fileRef(duplicateKeyScene, 'scenes/main-scene.json')
+
+  assert.throws(() => prepareMmoommSuiteArchiveMetahubSnapshot(snapshot, inventory), /trusted authoring source hash/u)
 })
 
 test('rejects oversized encoded authoring data before decoding it', () => {
