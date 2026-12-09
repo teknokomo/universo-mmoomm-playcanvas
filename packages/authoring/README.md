@@ -1,6 +1,6 @@
 # @teknokomo/mmoomm-authoring
 
-Canonical MMOOMM authoring sources and declarative product definition: metahub/application model, both PlayCanvas Editor projects, scenes, ESM scripts, runtime modules and generator data.
+Canonical MMOOMM authoring sources and declarative product definition: metahub/application model, both PlayCanvas Editor projects, scenes, ESM scripts, runtime modules, domain seeds, the 20+ application-suite catalog and versioned acceptance scenarios. The game application selects the full-window PlayCanvas renderer; companion applications keep their declared Platformo templates.
 
 ## Commands
 

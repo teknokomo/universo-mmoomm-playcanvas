@@ -7,21 +7,35 @@ const resolveIntentSeq = (seq) => {
         return seq;
     throw new RangeError(`Movement intent seq must be an integer between 1 and ${MAX_INTENT_SEQ}`);
 };
-const createMmoommMoveToPointIntent = (target, seq) => ({
+const resolveControlCredential = (credential) => {
+    if (!credential ||
+        typeof credential.controllerId !== 'string' ||
+        credential.controllerId.trim().length === 0 ||
+        credential.controllerId.length > 128 ||
+        !Number.isSafeInteger(credential.fencingToken) ||
+        credential.fencingToken < 1) {
+        throw new TypeError('Movement intents require an active server-issued control lease');
+    }
+    return { controllerId: credential.controllerId, fencingToken: credential.fencingToken };
+};
+const createMmoommMoveToPointIntent = (target, seq, credential) => ({
     type: 'move_to_point',
     target: { x: target.x, y: target.y, z: target.z },
-    seq: resolveIntentSeq(seq)
+    seq: resolveIntentSeq(seq),
+    ...resolveControlCredential(credential)
 });
 exports.createMmoommMoveToPointIntent = createMmoommMoveToPointIntent;
-const createMmoommMoveToObjectIntent = (objectId, seq) => ({
+const createMmoommMoveToObjectIntent = (objectId, seq, credential) => ({
     type: 'move_to_object',
     objectId,
-    seq: resolveIntentSeq(seq)
+    seq: resolveIntentSeq(seq),
+    ...resolveControlCredential(credential)
 });
 exports.createMmoommMoveToObjectIntent = createMmoommMoveToObjectIntent;
-const createMmoommStopIntent = (seq) => ({
+const createMmoommStopIntent = (seq, credential) => ({
     type: 'stop',
-    seq: resolveIntentSeq(seq)
+    seq: resolveIntentSeq(seq),
+    ...resolveControlCredential(credential)
 });
 exports.createMmoommStopIntent = createMmoommStopIntent;
 const dropAcknowledgedMmoommPredictions = (predictions, lastProcessedInputSeq) => predictions.filter((prediction) => prediction.seq > lastProcessedInputSeq);

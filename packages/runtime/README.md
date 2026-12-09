@@ -22,3 +22,7 @@ The runtime build also emits the self-contained ESM artifact at `packages/runtim
 The browser adapter descriptor carries `adapterAbiVersion`, `productId`, `productVersion`, `protocolVersion`, and `schemaFingerprint`. The server-side product adapter adds the exact bundle SHA-256 as its `artifactHash`; the browser descriptor deliberately omits that self-referential field.
 
 When the host supplies a published `visualLabScene`, the browser adapter selects the Visual Linkup Lab runtime and forwards `requiresRuntimeModule` to it. Without `visualLabScene`, it uses the standard MMOOMM flight runtime.
+
+## Ship-control lease
+
+Member runtime controls acquire, renew, and release a short-lived ship-control lease through the authenticated Platformo host request capability. The runtime keeps the credential in memory, stops movement without a live lease, releases it when the page becomes hidden or the adapter is disposed, and attaches `controllerId` plus the monotonically fenced token to each movement intent. The MMOOMM server policy checks owner, lease expiry, controller ID, token, and active gate-transfer state before accepting movement.

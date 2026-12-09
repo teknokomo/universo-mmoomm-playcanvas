@@ -90,6 +90,18 @@ export default class MmoommEconomyPostingModule extends ExtensionModule {
     const totalPrice = toNumber(operation.TotalPrice, 0)
     const occurredAt = readOccurredAt(operation, 'OccurredAt') ?? new Date().toISOString()
 
+    // Every operation kind, including Mine, must originate from the economy
+    // service. Missing fields must not collapse to zero-valued server stamps.
+    if (operation.TotalPrice === undefined || operation.TotalPrice === null || operation.TotalPrice === '') {
+      throw new Error('Economy operation is missing the server-stamped TotalPrice')
+    }
+    if (operation.Quantity === undefined || operation.Quantity === null || operation.Quantity === '') {
+      throw new Error('Economy operation is missing the server-stamped Quantity')
+    }
+    if (operation.UnitPrice === undefined || operation.UnitPrice === null || operation.UnitPrice === '') {
+      throw new Error('Economy operation is missing the server-stamped UnitPrice')
+    }
+
     let wallet = null
     if (walletRefId) {
       try {
@@ -126,6 +138,35 @@ export default class MmoommEconomyPostingModule extends ExtensionModule {
     const stationCode = station ? readText(station, 'Code') ?? stationRefId : stationRefId
     const operationKind = readText(operation, 'OperationKind')
     const asteroidCode = readText(operation, 'AsteroidCode')
+
+    // Mission rewards are server-authored positive wallet movements. They do
+    // not change inventory and must carry no quantity or client-derived price.
+    if (operationKind === 'MissionReward') {
+      if (quantity !== 0 || unitPrice !== 0 || !(totalPrice > 0) || !operationTypeRefId || !ownerKey) {
+        throw new Error('Mission reward operation is missing valid server-stamped fields')
+      }
+      return {
+        movements: [
+          {
+            ledgerCodename: WALLET_LEDGER_CODE,
+            facts: [
+              {
+                data: {
+                  WalletKey: ownerKey,
+                  Currency: currency,
+                  OperationType: operationTypeRefId,
+                  Amount: totalPrice,
+                  OccurredAt: occurredAt,
+                  SourceObjectId: entityCodename,
+                  SourceRowId: rowId,
+                  SourceLineId: 'mmoomm-mission-reward-wallet'
+                }
+              }
+            ]
+          }
+        ]
+      }
+    }
 
     // TZ §10.2: the server-stamped OperationKind is the primary
     // discriminator. Mine posts an InventoryLedger-ONLY movement group
@@ -183,21 +224,6 @@ export default class MmoommEconomyPostingModule extends ExtensionModule {
     // TZ §10.3: rows authored before the OperationKind field keep this
     // heuristic; new StarterGrant/Sell/Buy/Mine rows are stamped server-side.
     const kind = unitPrice === 0 ? 'starterGrant' : nomenclatureCode === SELL_NOMENCLATURE_CODE ? 'sell' : 'buy'
-
-    // Fail closed (Thermos P1): the economy service stamps Quantity,
-    // UnitPrice and TotalPrice on every row it creates. A row missing them
-    // was not authored by the service (generic rows API strips server-owned
-    // fields) — deriving movements from zero fallbacks would mint valueless
-    // or attacker-chosen facts, so the posting is rejected instead.
-    if (operation.TotalPrice === undefined || operation.TotalPrice === null || operation.TotalPrice === '') {
-      throw new Error('Economy operation is missing the server-stamped TotalPrice')
-    }
-    if (operation.Quantity === undefined || operation.Quantity === null || operation.Quantity === '') {
-      throw new Error('Economy operation is missing the server-stamped Quantity')
-    }
-    if (operation.UnitPrice === undefined || operation.UnitPrice === null || operation.UnitPrice === '') {
-      throw new Error('Economy operation is missing the server-stamped UnitPrice')
-    }
 
     // TotalPrice is stamped by the economy service from the EconomyConstants
     // set: the positive monetary magnitude of the operation (trades: quantity

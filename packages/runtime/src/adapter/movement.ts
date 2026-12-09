@@ -1,6 +1,7 @@
 import type { MmoommMovementIntent, MmoommVector3 } from '@teknokomo/mmoomm-contracts/colyseus'
 
 export type MmoommSequencedMovementIntent = MmoommMovementIntent
+export type MmoommControlCredential = Readonly<{ controllerId: string; fencingToken: number }>
 
 const MAX_INTENT_SEQ = 2147483647
 
@@ -9,21 +10,46 @@ const resolveIntentSeq = (seq: number): number => {
   throw new RangeError(`Movement intent seq must be an integer between 1 and ${MAX_INTENT_SEQ}`)
 }
 
-export const createMmoommMoveToPointIntent = (target: MmoommVector3, seq: number): MmoommSequencedMovementIntent => ({
+const resolveControlCredential = (credential: MmoommControlCredential): MmoommControlCredential => {
+  if (
+    !credential ||
+    typeof credential.controllerId !== 'string' ||
+    credential.controllerId.trim().length === 0 ||
+    credential.controllerId.length > 128 ||
+    !Number.isSafeInteger(credential.fencingToken) ||
+    credential.fencingToken < 1
+  ) {
+    throw new TypeError('Movement intents require an active server-issued control lease')
+  }
+  return { controllerId: credential.controllerId, fencingToken: credential.fencingToken }
+}
+
+export const createMmoommMoveToPointIntent = (
+  target: MmoommVector3,
+  seq: number,
+  credential: MmoommControlCredential
+): MmoommSequencedMovementIntent => ({
   type: 'move_to_point',
   target: { x: target.x, y: target.y, z: target.z },
-  seq: resolveIntentSeq(seq)
+  seq: resolveIntentSeq(seq),
+  ...resolveControlCredential(credential)
 })
 
-export const createMmoommMoveToObjectIntent = (objectId: string, seq: number): MmoommSequencedMovementIntent => ({
+export const createMmoommMoveToObjectIntent = (
+  objectId: string,
+  seq: number,
+  credential: MmoommControlCredential
+): MmoommSequencedMovementIntent => ({
   type: 'move_to_object',
   objectId,
-  seq: resolveIntentSeq(seq)
+  seq: resolveIntentSeq(seq),
+  ...resolveControlCredential(credential)
 })
 
-export const createMmoommStopIntent = (seq: number): MmoommSequencedMovementIntent => ({
+export const createMmoommStopIntent = (seq: number, credential: MmoommControlCredential): MmoommSequencedMovementIntent => ({
   type: 'stop',
-  seq: resolveIntentSeq(seq)
+  seq: resolveIntentSeq(seq),
+  ...resolveControlCredential(credential)
 })
 
 export const dropAcknowledgedMmoommPredictions = <TPrediction extends { seq: number }>(

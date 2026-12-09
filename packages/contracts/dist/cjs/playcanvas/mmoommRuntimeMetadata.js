@@ -23273,10 +23273,12 @@ var require_protocol = __commonJS({
   "dist/cjs/colyseus/protocol.js"(exports2) {
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
-    exports2.assertMmoommCompatibleHandshake = exports2.MmoommCompatibilityError = exports2.MMOOMM_RUNTIME_ADAPTER_MANIFEST = exports2.MMOOMM_SCHEMA_FINGERPRINT = exports2.MMOOMM_SCHEMA_DESCRIPTOR = exports2.MMOOMM_PROTOCOL_VERSION = exports2.MMOOMM_PRODUCT_VERSION = exports2.MMOOMM_PRODUCT_ID = void 0;
+    exports2.assertMmoommCompatibleHandshake = exports2.MmoommCompatibilityError = exports2.MMOOMM_RUNTIME_ADAPTER_MANIFEST = exports2.MMOOMM_SCHEMA_FINGERPRINT = exports2.MMOOMM_SCHEMA_DESCRIPTOR = exports2.MMOOMM_CONTROL_LEASE_APPLIED_MESSAGE_TYPE = exports2.MMOOMM_PROTOCOL_VERSION = exports2.MMOOMM_PRODUCT_VERSION = exports2.MMOOMM_PRODUCT_ID = void 0;
+    var zod_12 = require_zod();
     exports2.MMOOMM_PRODUCT_ID = "universo-mmoomm";
     exports2.MMOOMM_PRODUCT_VERSION = "0.1.0";
-    exports2.MMOOMM_PROTOCOL_VERSION = 1;
+    exports2.MMOOMM_PROTOCOL_VERSION = 2;
+    exports2.MMOOMM_CONTROL_LEASE_APPLIED_MESSAGE_TYPE = "runtime.host.controller-lease-applied";
     exports2.MMOOMM_SCHEMA_DESCRIPTOR = "fixed-tick-scene:v1:ships.map<ship>{shipId:string,displayName:string,connected:boolean,currentCommand:string,currentCommandObjectId:string,lastProcessedInputSeq:number,lastServerTick:number,position:vector3,velocity:vector3,heading:vector3,target:vector3,hasTarget:boolean,speed:number};serverTick:number";
     exports2.MMOOMM_SCHEMA_FINGERPRINT = `mmoomm:${exports2.MMOOMM_SCHEMA_DESCRIPTOR}`;
     exports2.MMOOMM_RUNTIME_ADAPTER_MANIFEST = {
@@ -23285,6 +23287,13 @@ var require_protocol = __commonJS({
       protocolVersion: exports2.MMOOMM_PROTOCOL_VERSION,
       schemaFingerprint: exports2.MMOOMM_SCHEMA_FINGERPRINT
     };
+    var mmoommRoomHandshakeEnvelopeSchema = zod_12.z.object({
+      protocolVersion: zod_12.z.number().int(),
+      schemaFingerprint: zod_12.z.string().min(1),
+      applicationId: zod_12.z.string().min(1),
+      workspaceId: zod_12.z.string().min(1),
+      productVersion: zod_12.z.string().min(1)
+    }).strict();
     var MmoommCompatibilityError = class extends Error {
       code;
       constructor(code) {
@@ -23295,9 +23304,10 @@ var require_protocol = __commonJS({
     };
     exports2.MmoommCompatibilityError = MmoommCompatibilityError;
     var assertMmoommCompatibleHandshake = (input, expected) => {
-      if (!input || typeof input !== "object")
+      const envelope = mmoommRoomHandshakeEnvelopeSchema.safeParse(input);
+      if (!envelope.success)
         throw new MmoommCompatibilityError("MMOOMM_PROTOCOL_MISMATCH");
-      const candidate = input;
+      const candidate = envelope.data;
       if (candidate.protocolVersion !== expected.protocolVersion) {
         throw new MmoommCompatibilityError("MMOOMM_PROTOCOL_MISMATCH");
       }

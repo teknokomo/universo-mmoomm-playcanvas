@@ -53,6 +53,14 @@
         "default": "./packages/contracts/dist/cjs/authoring/generator.js"
       }
     },
+    "./acceptance-scenarios": {
+      "types": "./packages/authoring/src/generator/acceptanceScenarios.d.ts",
+      "import": "./packages/authoring/src/generator/acceptanceScenarios.mjs"
+    },
+    "./mmoomm-mvp-plus-suite": {
+      "types": "./packages/authoring/src/generator/mmoommMvpPlusSuite.d.ts",
+      "import": "./packages/authoring/src/generator/mmoommMvpPlusSuite.mjs"
+    },
     "./authoring/write-back": {
       "import": {
         "types": "./packages/contracts/dist/esm/authoring/write-back.d.ts",
@@ -83,6 +91,10 @@
         "default": "./packages/runtime/dist/cjs/index.js"
       }
     },
+    "./browser-ui": {
+      "types": "./packages/mmoomm-browser-ui/dist/types/index.d.ts",
+      "import": "./packages/mmoomm-browser-ui/dist/browser-ui.mjs"
+    },
     "./authoring/package.json": "./packages/authoring/package.json",
     "./package.json": "./package.json"
   },
@@ -93,6 +105,9 @@
     "packages/contracts/dist",
     "packages/server-policy/dist",
     "packages/runtime/dist",
+    "packages/mmoomm-browser-ui/dist",
+    "packages/mmoomm-browser-ui/README.md",
+    "packages/mmoomm-browser-ui/NOTICE.md",
     "packages/authoring/package.json",
     "packages/authoring/projects",
     "packages/authoring/src",
@@ -115,8 +130,10 @@
     "build": "turbo run build && node tools/bundle/build-cli.mjs && node tools/bundle/build-node-adapter.mjs",
     "test": "turbo run test && node tools/bundle/build-cli.mjs && node tools/bundle/build-node-adapter.mjs && node --disable-warning=ExperimentalWarning --experimental-strip-types --test tools/bundle/*.test.mjs tools/write-back/*.test.mjs",
     "test:fast": "turbo run test lint typecheck && node tools/bundle/build-cli.mjs && node tools/bundle/build-node-adapter.mjs && node --disable-warning=ExperimentalWarning --experimental-strip-types --test tools/bundle/*.test.mjs tools/write-back/*.test.mjs",
-    "test:bundle": "pnpm --filter @teknokomo/mmoomm-contracts build && pnpm --filter @teknokomo/mmoomm-runtime build && pnpm --filter @teknokomo/mmoomm-server-policy build && node tools/bundle/build-cli.mjs && node tools/bundle/build-node-adapter.mjs && node --test tools/bundle/*.test.mjs",
+    "test:bundle": "pnpm --filter @teknokomo/mmoomm-contracts build && pnpm --filter @teknokomo/mmoomm-runtime build && pnpm --filter @teknokomo/mmoomm-server-policy build && pnpm --filter @teknokomo/mmoomm-browser-ui build && node tools/bundle/build-cli.mjs && node tools/bundle/build-node-adapter.mjs && node --test tools/bundle/*.test.mjs",
     "test:write-back": "node tools/bundle/build-cli.mjs && node --disable-warning=ExperimentalWarning --experimental-strip-types --test tools/write-back/*.test.mjs",
+    "build:browser-ui": "pnpm --filter @teknokomo/mmoomm-browser-ui build",
+    "test:browser-ui": "pnpm --filter @teknokomo/mmoomm-browser-ui test",
     "test:packed-consumer": "npm exec --yes --package=node@22.12.0 -- node tools/bundle/packed-consumer.mjs",
     "test:sbom": "node --test tools/scripts/sbomCanonical.test.mjs",
     "lint": "turbo run lint",

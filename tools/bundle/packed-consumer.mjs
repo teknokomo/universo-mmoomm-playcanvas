@@ -49,7 +49,16 @@ const main = async () => {
     await mkdir(contractsPackDirectory)
     await mkdir(consumerRoot)
 
-    run('pnpm', ['build'], repoRoot)
+    for (const packageName of [
+      '@teknokomo/mmoomm-contracts',
+      '@teknokomo/mmoomm-runtime',
+      '@teknokomo/mmoomm-server-policy',
+      '@teknokomo/mmoomm-browser-ui'
+    ]) {
+      run('pnpm', ['--filter', packageName, 'build'], repoRoot)
+    }
+    run(process.execPath, ['tools/bundle/build-cli.mjs'], repoRoot)
+    run(process.execPath, ['tools/bundle/build-node-adapter.mjs'], repoRoot)
     run('pnpm', ['pack', '--pack-destination', packDirectory], repoRoot)
     run('pnpm', ['pack', '--pack-destination', contractsPackDirectory], path.join(repoRoot, 'packages', 'contracts'))
     const archiveName = (await readdir(packDirectory)).find((name) => name.endsWith('.tgz'))
@@ -121,7 +130,7 @@ const main = async () => {
     runBin('mmoomm-generator', ['--plan-only', '--out', planPath])
     const plan = JSON.parse(await readFile(planPath, 'utf8'))
     assert.equal(plan.product, 'universo-mmoomm')
-    assert.equal(plan.steps.length, 30)
+    assert.equal(plan.steps.length, 32)
 
     const bundlePath = path.join(consumerRoot, 'bundle.json')
     const archivePath = path.join(consumerRoot, 'bundle.zip')
@@ -145,6 +154,10 @@ const main = async () => {
     const exportCheck = `
       import assert from 'node:assert/strict'
       import { createRequire } from 'node:module'
+      import { createHash } from 'node:crypto'
+      import { readFile } from 'node:fs/promises'
+      import path from 'node:path'
+      import { fileURLToPath } from 'node:url'
       const require = createRequire(import.meta.url)
       const names = ${JSON.stringify(esmExports)}
       for (const name of names) {
@@ -159,10 +172,140 @@ const main = async () => {
       }
       const product = await import('${packageName}')
       assert.equal(typeof product.createProductRuntimeAdapter, 'function')
+      const productCjs = require('${packageName}')
+      for (const [moduleSystem, adapter] of [
+        ['ESM', product.createProductRuntimeAdapter()],
+        ['CJS', productCjs.createProductRuntimeAdapter()]
+      ]) {
+        assert.equal(typeof adapter.createEconomyPolicy, 'function', moduleSystem + ' adapter should expose createEconomyPolicy')
+        assert.deepEqual(adapter.createEconomyPolicy().marketNomenclatureCodes, ['ORE', 'FUEL'])
+      }
       const runtime = await import('${packageName}/runtime')
       assert.equal(typeof runtime.createMmoommStandardMaterial, 'function')
+
+      const browserUi = await import('${packageName}/browser-ui')
+      assert.equal(typeof browserUi.createMmoommBrowserUi, 'function')
+      assert.deepEqual(browserUi.descriptor, {
+        artifactType: 'mmoomm-browser-ui',
+        browserUiAbiVersion: 1,
+        productId: 'universo-mmoomm',
+        productVersion: '0.1.0',
+        hostContractVersion: 3,
+        moduleFormat: 'esm'
+      })
+      const hostContract = await import('@teknokomo/platformo-react-contracts/playcanvas/host')
+      assert.equal(browserUi.descriptor.hostContractVersion, hostContract.PLAYCANVAS_HOST_CONTRACT_VERSION)
+      const browserUiUrl = import.meta.resolve('${packageName}/browser-ui')
+      const browserUiPath = fileURLToPath(browserUiUrl)
+      const productRoot = path.dirname(fileURLToPath(import.meta.resolve('${packageName}')))
+      const browserUiBytes = await readFile(browserUiPath)
+      const browserUiSource = browserUiBytes.toString('utf8')
+      const browserUiIntegrity = JSON.parse(await readFile(path.join(path.dirname(browserUiPath), 'browser-ui.integrity.json'), 'utf8'))
+      assert.equal(browserUiIntegrity.artifact, 'browser-ui.mjs')
+      assert.equal(browserUiIntegrity.algorithm, 'sha256')
+      assert.match(browserUiIntegrity.sha256, /^[a-f0-9]{64}$/)
+      assert.equal(createHash('sha256').update(browserUiBytes).digest('hex'), browserUiIntegrity.sha256)
+      assert.deepEqual(browserUiIntegrity.descriptor, browserUi.descriptor)
+      const expectedBrowserUiBinding = {
+        artifactPath: 'packages/mmoomm-browser-ui/dist/browser-ui.mjs',
+        descriptor: { ...browserUi.descriptor, artifactHash: browserUiIntegrity.sha256 }
+      }
+      assert.equal(path.resolve(productRoot, expectedBrowserUiBinding.artifactPath), browserUiPath)
+      const browserEngineIntegrity = JSON.parse(
+        await readFile(path.join(productRoot, 'packages/runtime/dist/browser/artifact-integrity.json'), 'utf8')
+      )
+      for (const [moduleSystem, adapter] of [
+        ['ESM', product.createProductRuntimeAdapter()],
+        ['CJS', productCjs.createProductRuntimeAdapter()]
+      ]) {
+        assert.deepEqual(adapter.manifest.browserUi, expectedBrowserUiBinding, moduleSystem + ' manifest must bind the exact browser UI artifact')
+        assert.equal(Object.isFrozen(adapter.manifest.browserUi), true, moduleSystem + ' browser UI binding must be immutable')
+        assert.equal(Object.isFrozen(adapter.manifest.browserUi.descriptor), true, moduleSystem + ' browser UI descriptor must be immutable')
+        assert.equal(adapter.manifest.artifactHash, browserEngineIntegrity.artifactHash, moduleSystem + ' engine adapter hash must remain separate')
+        assert.notEqual(adapter.manifest.browserUi.descriptor.artifactHash, adapter.manifest.artifactHash)
+      }
+      assert.doesNotMatch(browserUiSource, /^\\s*import\\s/m, 'browser UI artifact must have no external ESM imports')
+      assert.doesNotMatch(browserUiSource, /(?:from|require)\\s*\\(?["'](?:react|react-dom)(?:\\/[^"']*)?["']/)
     `
     run(process.execPath, ['--input-type=module', '-e', exportCheck], consumerRoot)
+
+    const adapterTypecheckPath = path.join(consumerRoot, 'adapter-consumer.mts')
+    await writeFile(
+      adapterTypecheckPath,
+      [
+        `import { createProductRuntimeAdapter } from '${packageName}'`,
+        'const adapter = createProductRuntimeAdapter()',
+        'const policy = adapter.createEconomyPolicy()',
+        `type CanonicalEconomyPolicyFactory = typeof import('${packageName}/server-policy').createMmoommEconomyPolicy`,
+        'type IsAny<Value> = 0 extends 1 & Value ? true : false',
+        'type Equal<Left, Right> = (<Value>() => Value extends Left ? 1 : 2) extends (<Value>() => Value extends Right ? 1 : 2) ? true : false',
+        'type Assert<Condition extends true> = Condition',
+        'type _AdapterFactoryIsTyped = Assert<IsAny<typeof adapter.createEconomyPolicy> extends false ? true : false>',
+        'type _PolicyReturnIsTyped = Assert<IsAny<typeof policy> extends false ? true : false>',
+        'type _MarketCodesAreTyped = Assert<IsAny<typeof policy.marketNomenclatureCodes> extends false ? true : false>',
+        'type _AdapterFactoryMatchesPolicyFactory = Assert<Equal<typeof adapter.createEconomyPolicy, CanonicalEconomyPolicyFactory>>',
+        "const browserUiPath: 'packages/mmoomm-browser-ui/dist/browser-ui.mjs' = adapter.manifest.browserUi.artifactPath",
+        'const browserUiHash: string = adapter.manifest.browserUi.descriptor.artifactHash',
+        "const browserUiProduct: 'universo-mmoomm' = adapter.manifest.browserUi.descriptor.productId",
+        'const marketNomenclatureCodes: readonly string[] = policy.marketNomenclatureCodes',
+        'void browserUiPath',
+        'void browserUiHash',
+        'void browserUiProduct',
+        'void marketNomenclatureCodes',
+        ''
+      ].join('\n')
+    )
+    const typeScriptCompilerPath = path.join(repoRoot, 'node_modules', 'typescript', 'bin', 'tsc')
+    run(
+      process.execPath,
+      [
+        typeScriptCompilerPath,
+        '--noEmit',
+        '--strict',
+        '--skipLibCheck',
+        '--module',
+        'NodeNext',
+        '--moduleResolution',
+        'NodeNext',
+        '--target',
+        'ES2022',
+        adapterTypecheckPath
+      ],
+      consumerRoot
+    )
+
+    const browserUiTypecheckPath = path.join(consumerRoot, 'browser-ui-consumer.mts')
+    await writeFile(
+      browserUiTypecheckPath,
+      [
+        `import { createMmoommBrowserUi, descriptor } from '${packageName}/browser-ui'`,
+        `import type { PlayCanvasWidgetController } from '@teknokomo/platformo-react-contracts/playcanvas/host'`,
+        'declare const container: HTMLElement',
+        'declare const controller: PlayCanvasWidgetController',
+        "const handle = createMmoommBrowserUi({ container, controller, locale: 'ru' })",
+        'handle.dispose()',
+        'const uiAbiVersion: 1 = descriptor.browserUiAbiVersion',
+        'void uiAbiVersion',
+        ''
+      ].join('\n')
+    )
+    run(
+      process.execPath,
+      [
+        typeScriptCompilerPath,
+        '--noEmit',
+        '--strict',
+        '--skipLibCheck',
+        '--module',
+        'NodeNext',
+        '--moduleResolution',
+        'NodeNext',
+        '--target',
+        'ES2022',
+        browserUiTypecheckPath
+      ],
+      consumerRoot
+    )
 
     const sdkAndSchemaCheck = `
       import assert from 'node:assert/strict'
@@ -255,6 +398,11 @@ const main = async () => {
         cleanConsumer: true,
         installedByPnpmWithoutWorkspaceLinks: true,
         publicEsmAndCjsExports: esmExports.length,
+        packedBrowserUiEsmExport: true,
+        packedBrowserUiTypes: true,
+        packedBrowserUiSha256: true,
+        packedAdapterRuntimeParity: true,
+        packedAdapterTypes: true,
         cliHelp: ['mmoomm-generator', 'mmoomm-bundle', 'mmoomm-bundle-archive'],
         generatorPlanSteps: plan.steps.length,
         archiveRoundTrip: true,

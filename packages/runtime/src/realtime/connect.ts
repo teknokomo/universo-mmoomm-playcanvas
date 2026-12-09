@@ -1,5 +1,14 @@
 import type * as pc from 'playcanvas'
 import type { Room } from '@colyseus/sdk'
+import {
+  MMOOMM_SHIP_INTEGRITY_UPDATED_MESSAGE_TYPE,
+  MMOOMM_STRUCTURE_PLACEMENT_UPDATED_MESSAGE_TYPE,
+  mmoommGateTravelUuidV7Schema,
+  mmoommShipIntegrityUpdatedMessageSchema,
+  mmoommStructurePlacementUpdatedMessageSchema,
+  type MmoommShipIntegrityUpdatedMessage,
+  type MmoommStructurePlacementUpdatedMessage
+} from '@teknokomo/mmoomm-contracts'
 import type { MmoommShipState } from '@teknokomo/mmoomm-playcanvas/contracts'
 import { dropAcknowledgedMmoommPredictions, normalizeMmoommForward } from '../adapter/movement.js'
 import type { MmoommVector3 } from '../adapter/contract.js'
@@ -10,6 +19,16 @@ import { isFiniteMmoommVector3 } from './contract.js'
 type FixedTickSceneState = MmoommRealtimeRoomState
 type FixedTickShipState = MmoommShipState
 type Vector3Like = MmoommVector3
+type GateTransferHandoff = { transferId: string }
+
+const MMOOMM_LOGISTICS_SHIPMENT_UPDATED_MESSAGE_TYPE = 'mmoomm_logistics_shipment_updated'
+
+const readGateTransferHandoff = (value: unknown): GateTransferHandoff | null => {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return null
+  const handoff = value as { transferId?: unknown }
+  if (!mmoommGateTravelUuidV7Schema.safeParse(handoff.transferId).success) return null
+  return { transferId: handoff.transferId as string }
+}
 
 export interface MmoommRealtimeConnectionOptions {
   applicationId?: string
@@ -33,6 +52,9 @@ export interface MmoommRealtimeConnectionOptions {
   onRealtimeStatus?(status: MmoommRealtimeStatus): void
   onParticipantSummary?(summary: MmoommParticipantSummary): void
   onLocalShipAssigned?(assigned: boolean): void
+  onStructurePlacementUpdated?(event: MmoommStructurePlacementUpdatedMessage): void
+  onShipIntegrityUpdated?(event: MmoommShipIntegrityUpdatedMessage): void
+  onLogisticsShipmentUpdated?(): void
 }
 
 export interface MmoommRealtimeConnection {
@@ -82,6 +104,8 @@ export const connectMmoommRealtime = (options: MmoommRealtimeConnectionOptions):
     const leaving = target?.leave(true)
     if (leaving) void leaving.catch(() => undefined)
   }
+  const handoffLeavingRooms = new WeakSet<object>()
+  let handoffInFlight = false
 
   const readShipEntries = (state: FixedTickSceneState | undefined): Array<[string, FixedTickShipState]> => {
     const ships = state?.ships
@@ -184,29 +208,29 @@ export const connectMmoommRealtime = (options: MmoommRealtimeConnectionOptions):
     return isReconnect ? 'failed_reconnect' : 'disconnected'
   }
 
-  const connectRealtime = async () => {
+  const connectRealtime = async (handoff?: { sourceRoom: Room<unknown, FixedTickSceneState>; transferId: string }): Promise<boolean> => {
     if (isInactive()) {
       settleReady()
-      return
+      return false
     }
 
     if (!applicationId) {
       updateRealtimeStatus('unavailable')
       settleReady()
-      return
+      return false
     }
 
-    updateRealtimeStatus('connecting')
+    updateRealtimeStatus(handoff ? 'reconnecting' : 'connecting')
     try {
       const csrfToken = await resolveCsrfToken(apiBaseUrl)
       if (isInactive()) {
         settleReady()
-        return
+        return false
       }
       const { Client } = await import('@colyseus/sdk')
       if (isInactive()) {
         settleReady()
-        return
+        return false
       }
       const client = new Client(resolveRealtimeEndpoint(apiBaseUrl), {
         headers: { 'X-CSRF-Token': csrfToken }
@@ -222,7 +246,20 @@ export const connectMmoommRealtime = (options: MmoommRealtimeConnectionOptions):
       if (isInactive()) {
         await joinedRoom.leave(true)
         settleReady()
-        return
+        return false
+      }
+      if (handoff) {
+        try {
+          handoff.sourceRoom.send('gate_transfer_handoff_ack', { transferId: handoff.transferId })
+        } catch {
+          // The destination room is authoritative; a lost acknowledgement can be retried by the source outbox.
+        }
+        handoffLeavingRooms.add(handoff.sourceRoom)
+        try {
+          await handoff.sourceRoom.leave(true)
+        } catch {
+          // Continue with the newly authenticated room even if the old socket did not close cleanly.
+        }
       }
       joinedRoom.reconnection.enabled = true
       joinedRoom.reconnection.minUptime = 0
@@ -342,6 +379,47 @@ export const connectMmoommRealtime = (options: MmoommRealtimeConnectionOptions):
           }
         }
       )
+      ;(joinedRoom as unknown as { onMessage?: (type: string, callback: (payload: unknown) => void) => void }).onMessage?.(
+        'gate_transfer_handoff',
+        (payload) => {
+          const nextHandoff = readGateTransferHandoff(payload)
+          if (!nextHandoff || handoffInFlight || isInactive()) return
+          handoffInFlight = true
+          updateRealtimeStatus('reconnecting')
+          clearRealtimeTimers()
+          intentSeqRef.current = 0
+          predictionQueueRef.current = []
+          resolveFlightControl()?.clearAuthoritativeState()
+          resolveFlightControl()?.setPendingPredictionCount(0)
+          onLocalShipAssigned?.(false)
+          void reconnectAfterGateTransferHandoff(joinedRoom, nextHandoff.transferId).finally(() => {
+            handoffInFlight = false
+          })
+        }
+      )
+      ;(joinedRoom as unknown as { onMessage?: (type: string, callback: (payload: unknown) => void) => void }).onMessage?.(
+        MMOOMM_STRUCTURE_PLACEMENT_UPDATED_MESSAGE_TYPE,
+        (payload) => {
+          if (isInactive() || room !== joinedRoom) return
+          const parsed = mmoommStructurePlacementUpdatedMessageSchema.safeParse(payload)
+          if (parsed.success) options.onStructurePlacementUpdated?.(parsed.data)
+        }
+      )
+      ;(joinedRoom as unknown as { onMessage?: (type: string, callback: (payload: unknown) => void) => void }).onMessage?.(
+        MMOOMM_SHIP_INTEGRITY_UPDATED_MESSAGE_TYPE,
+        (payload) => {
+          if (isInactive() || room !== joinedRoom) return
+          const parsed = mmoommShipIntegrityUpdatedMessageSchema.safeParse(payload)
+          if (parsed.success) options.onShipIntegrityUpdated?.(parsed.data)
+        }
+      )
+      ;(joinedRoom as unknown as { onMessage?: (type: string, callback: (payload: unknown) => void) => void }).onMessage?.(
+        MMOOMM_LOGISTICS_SHIPMENT_UPDATED_MESSAGE_TYPE,
+        () => {
+          if (isInactive() || room !== joinedRoom) return
+          options.onLogisticsShipmentUpdated?.()
+        }
+      )
       joinedRoom.send('identify_local_ship', {})
       updateRealtimeStatus('connected')
       updateAuthoritativeState(joinedRoom.state)
@@ -372,6 +450,10 @@ export const connectMmoommRealtime = (options: MmoommRealtimeConnectionOptions):
         if (isInactive()) {
           return
         }
+        if (handoffLeavingRooms.has(joinedRoom)) {
+          handoffLeavingRooms.delete(joinedRoom)
+          return
+        }
         room = null
         clearRealtimeTimers()
         updateRealtimeStatus(
@@ -385,16 +467,27 @@ export const connectMmoommRealtime = (options: MmoommRealtimeConnectionOptions):
         )
       })
       settleReady()
+      return true
     } catch (cause) {
-      room = null
+      if (!handoff || room !== handoff.sourceRoom) room = null
       if (isInactive()) {
         settleReady()
-        return
+        return false
       }
       resolveFlightControl()?.clearAuthoritativeState()
       onLocalShipAssigned?.(false)
-      updateRealtimeStatus(resolveRealtimeFailureStatus(cause, false))
+      updateRealtimeStatus(resolveRealtimeFailureStatus(cause, handoff !== undefined))
       settleReady()
+      return false
+    }
+  }
+
+  const reconnectAfterGateTransferHandoff = async (sourceRoom: Room<unknown, FixedTickSceneState>, transferId: string): Promise<void> => {
+    for (let attempt = 0; attempt < 10; attempt += 1) {
+      if (isInactive() || (await connectRealtime({ sourceRoom, transferId }))) return
+      if (attempt === 9) return
+      const delayMs = Math.min(250 * 2 ** attempt, 2000)
+      await new Promise<void>((resolve) => window.setTimeout(resolve, delayMs))
     }
   }
 

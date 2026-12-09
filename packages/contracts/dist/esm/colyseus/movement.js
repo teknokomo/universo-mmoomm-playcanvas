@@ -7,14 +7,39 @@ const mmoommVector3Schema = z
 })
     .strict();
 const movementSequenceSchema = z.number().int().min(1).max(2147483647);
+const controllerIdSchema = z.string().trim().min(1).max(128);
+const fencingTokenSchema = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
 export const mmoommMovementCommandSchema = z.discriminatedUnion('type', [
     z.object({ type: z.literal('move_to_point'), target: mmoommVector3Schema }).strict(),
     z.object({ type: z.literal('move_to_object'), objectId: z.string().trim().min(1).max(128) }).strict(),
     z.object({ type: z.literal('stop') }).strict()
 ]);
 export const mmoommMovementIntentSchema = z.discriminatedUnion('type', [
-    z.object({ type: z.literal('move_to_point'), target: mmoommVector3Schema, seq: movementSequenceSchema }).strict(),
-    z.object({ type: z.literal('move_to_object'), objectId: z.string().trim().min(1).max(128), seq: movementSequenceSchema }).strict(),
-    z.object({ type: z.literal('stop'), seq: movementSequenceSchema }).strict()
+    z
+        .object({
+        type: z.literal('move_to_point'),
+        target: mmoommVector3Schema,
+        seq: movementSequenceSchema,
+        controllerId: controllerIdSchema,
+        fencingToken: fencingTokenSchema
+    })
+        .strict(),
+    z
+        .object({
+        type: z.literal('move_to_object'),
+        objectId: z.string().trim().min(1).max(128),
+        seq: movementSequenceSchema,
+        controllerId: controllerIdSchema,
+        fencingToken: fencingTokenSchema
+    })
+        .strict(),
+    z
+        .object({
+        type: z.literal('stop'),
+        seq: movementSequenceSchema,
+        controllerId: controllerIdSchema,
+        fencingToken: fencingTokenSchema
+    })
+        .strict()
 ]);
 //# sourceMappingURL=movement.js.map

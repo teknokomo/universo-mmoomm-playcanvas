@@ -56,8 +56,8 @@ test('CLI output is repeat-stable and default equals --plan-only', () => {
   assert.deepEqual(plan.platformCompatibility, plan.sourceBundle.platformCompatibility)
   assert.equal(plan.sourceBundle.provenance.generator, 'mmoomm-generator')
   assert.match(plan.sourceBundle.provenance.sourceRevision, /^[a-f0-9]{64}$/u)
-  assert.equal(plan.steps.length, 30)
-  assert.equal(new Set(plan.steps.map((step) => step.id)).size, 30)
+  assert.equal(plan.steps.length, 32)
+  assert.equal(new Set(plan.steps.map((step) => step.id)).size, 32)
   assert.deepEqual(stepParams(plan, 'exportSnapshot').include, ['metahub', 'snapshot'])
   const authoredScenes = stepParams(plan, 'authorScene').scenes
   assert.equal(authoredScenes.length, 2)
@@ -76,6 +76,15 @@ test('CLI output is repeat-stable and default equals --plan-only', () => {
   assert.equal(postingModule.role, 'module')
   assert.equal(postingModule.attachedToObjectCodename, 'Operation')
   assert.equal(postingModule.name.ru, 'Модуль проведения операций экономики MMOOMM')
+  const domainObjects = stepParams(plan, 'createDomainObjects').objects
+  const ship = domainObjects.find((object) => object.codename === 'FlightShip')
+  const transfer = domainObjects.find((object) => object.codename === 'FlightGateTransfer')
+  for (const codename of ['ControllerFencingToken', 'ControllerAcquiredAtMs', 'ControllerExpiresAtMs', 'ControllerRenewedAtMs']) {
+    assert.equal(ship?.components.find((component) => component.codename === codename)?.precision, 15)
+  }
+  for (const codename of ['ReservedAtMs', 'CommittedAtMs', 'RecoveringAtMs', 'ArrivedAtMs', 'CancelledAtMs']) {
+    assert.equal(transfer?.components.find((component) => component.codename === codename)?.precision, 15)
+  }
   assert.equal(JSON.stringify(plan).includes('metahub_snapshot_bundle'), false)
 })
 
@@ -97,7 +106,7 @@ test('CLI uses validated host compatibility overrides without changing product s
     editor: 'v2.30.4',
     editorBuildLockHash: expectedCompatibility.editorBuildLockHash,
     runtimeEngine: '2.21.4',
-    colyseusProtocol: 1
+    colyseusProtocol: 2
   })
 
   const invalid = runCli(['--plan-only'], {
@@ -169,7 +178,7 @@ test('canonical native bindings are preserved but authorScene receives a script-
   )
   assert.deepEqual(
     bindings.map((binding) => binding.sortOrder),
-    [0, 1, 2]
+    [0, 1, 0]
   )
   assert.deepEqual(bindings[0].attributeValues, ship.components.script.scripts.flightControl.attributes)
   assert.equal(
@@ -240,7 +249,7 @@ test('script and runtime module sources are canonical, hashed and not duplicated
   assert.equal(modules.find((module) => module.codename === 'fixed-tick-flight-runtime').scope, 'metahub')
   assert.equal(modules.find((module) => module.codename === 'flight-math').scope, 'general')
   const posting = stepParams(plan, 'createEconomyPostingModule')
-  assert.equal(posting.source.sha256, '00f8349f5643de98ef31202cf634821d7174355d9db202134ce7c62ca1be5eb1')
+  assert.equal(posting.source.sha256, '00d431693f060ce417b0a1c4e2f458c7e4eada8e898329fdabec4cffb224293d')
   assert.equal(sha256(posting.source.text), posting.source.sha256)
   assert.match(posting.source.text, /const CURRENCY_CODE = 'CR'/u)
   for (const module of modules) assert.equal(sha256(module.source.text), module.source.sha256)
@@ -391,7 +400,7 @@ test('ESM, CJS and type declaration generator exports are consumable', async () 
     [
       '--input-type=module',
       '-e',
-      "import { buildMmoommGeneratorPlan, MMOOMM_GENERATOR_STEP_TYPES } from '@teknokomo/mmoomm-playcanvas/authoring/generator'; if (typeof buildMmoommGeneratorPlan !== 'function' || MMOOMM_GENERATOR_STEP_TYPES.length !== 30) process.exit(1)"
+      "import { buildMmoommGeneratorPlan, MMOOMM_GENERATOR_STEP_TYPES } from '@teknokomo/mmoomm-playcanvas/authoring/generator'; if (typeof buildMmoommGeneratorPlan !== 'function' || MMOOMM_GENERATOR_STEP_TYPES.length !== 32) process.exit(1)"
     ],
     { cwd: repoRoot, encoding: 'utf8' }
   )
@@ -400,7 +409,7 @@ test('ESM, CJS and type declaration generator exports are consumable', async () 
     process.execPath,
     [
       '-e',
-      "const api = require('@teknokomo/mmoomm-playcanvas/authoring/generator'); if (typeof api.buildMmoommGeneratorPlan !== 'function' || api.MMOOMM_GENERATOR_STEP_TYPES.length !== 30) process.exit(1)"
+      "const api = require('@teknokomo/mmoomm-playcanvas/authoring/generator'); if (typeof api.buildMmoommGeneratorPlan !== 'function' || api.MMOOMM_GENERATOR_STEP_TYPES.length !== 32) process.exit(1)"
     ],
     { cwd: repoRoot, encoding: 'utf8' }
   )
@@ -417,7 +426,7 @@ test('root package exposes the neutral runtime adapter factory to ESM and CJS co
     [
       '--input-type=module',
       '-e',
-      "import { createProductRuntimeAdapter } from '@teknokomo/mmoomm-playcanvas'; const adapter=createProductRuntimeAdapter(); if(adapter.manifest.productId!=='universo-mmoomm'||adapter.manifest.protocolVersion!==1||adapter.policyVersion!==1||typeof adapter.createRoomPolicy!=='function') process.exit(1)"
+      "import { createProductRuntimeAdapter } from '@teknokomo/mmoomm-playcanvas'; const adapter=createProductRuntimeAdapter(); if(adapter.manifest.productId!=='universo-mmoomm'||adapter.manifest.protocolVersion!==2||adapter.policyVersion!==1||typeof adapter.createRoomPolicy!=='function') process.exit(1)"
     ],
     { cwd: repoRoot, encoding: 'utf8' }
   )
@@ -426,7 +435,7 @@ test('root package exposes the neutral runtime adapter factory to ESM and CJS co
     process.execPath,
     [
       '-e',
-      "const { createProductRuntimeAdapter }=require('@teknokomo/mmoomm-playcanvas'); const adapter=createProductRuntimeAdapter(); if(adapter.manifest.productId!=='universo-mmoomm'||adapter.manifest.protocolVersion!==1||adapter.policyVersion!==1||typeof adapter.createRoomPolicy!=='function') process.exit(1)"
+      "const { createProductRuntimeAdapter }=require('@teknokomo/mmoomm-playcanvas'); const adapter=createProductRuntimeAdapter(); if(adapter.manifest.productId!=='universo-mmoomm'||adapter.manifest.protocolVersion!==2||adapter.policyVersion!==1||typeof adapter.createRoomPolicy!=='function') process.exit(1)"
     ],
     { cwd: repoRoot, encoding: 'utf8' }
   )

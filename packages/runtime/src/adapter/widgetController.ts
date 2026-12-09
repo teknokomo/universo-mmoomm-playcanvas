@@ -9,10 +9,8 @@ import {
   type EconomySummary
 } from '@teknokomo/mmoomm-contracts'
 import type {
-  PlayCanvasWidgetActionModel,
   PlayCanvasWidgetController,
   PlayCanvasWidgetControllerInput,
-  PlayCanvasWidgetDialogSection,
   PlayCanvasWidgetHostCapabilities,
   PlayCanvasWidgetRealtimeStatus,
   PlayCanvasWidgetText,
@@ -21,28 +19,24 @@ import type {
 import type { MmoommVisualLabScene } from '@teknokomo/mmoomm-playcanvas/contracts'
 import { isMmoommRealtimeMovementEnabled } from '../realtime/contract.js'
 import type { MmoommMiningLayer } from '../mining/layer.js'
-import type { MmoommSceneObjectConfig, MmoommVector3 } from './contract.js'
-import {
-  CAMERA_ACTIONS,
-  OPERATION_TYPE_KEYS,
-  STATUS_TEXT,
-  formatAmount,
-  formatCurrencyAmount,
-  formatOperationTimestamp,
-  isReducedMotion,
-  localized,
-  nomenclatureLabel,
-  parseTradeQuantity,
-  queryKeyPrefix,
-  resolveErrorCode,
-  textValue,
-  tradeErrorText,
-  unitLabel
-} from './widgetControllerText.js'
+import type {
+  MmoommRuntimeEvent,
+  MmoommRuntimeEventPayload,
+  MmoommRuntimeEventType,
+  MmoommSceneObjectConfig,
+  MmoommVector3
+} from './contract.js'
+import { createMmoommGateTravelManager, type MmoommGateTravelManager } from './gateTravel.js'
+import { createMmoommMissionManager, type MissionManager } from './missionWidgetController.js'
+import { createMmoommProductionManager, type ProductionManager } from './productionWidgetController.js'
+import { controlLeaseText, createWidgetControlLeaseManager, type ControlCredential } from './widgetControlLease.js'
+import { buildMmoommWidgetViewModel, type MmoommWidgetModelContext } from './widgetControllerModel.js'
+import { isReducedMotion, localized, parseTradeQuantity, queryKeyPrefix, resolveErrorCode, tradeErrorText } from './widgetControllerText.js'
 
 interface MmoommWidgetControllerOptions {
   runtimeAccessMode: 'member' | 'public'
   applicationId?: string
+  widgetId?: string
   currentWorkspaceId?: string | null
   canControlScene: boolean
   sceneObjects: readonly MmoommSceneObjectConfig[]
@@ -61,14 +55,21 @@ interface MmoommWidgetControllerOptions {
 export interface MmoommWidgetController extends PlayCanvasWidgetController {
   start(): void
   dispose(): void
+  getControlCredential(): ControlCredential | null
   setRealtimeStatus(status: PlayCanvasWidgetRealtimeStatus): void
   setParticipants(summary: { total: number; remote: number }): void
   setLocalShipAssigned(assigned: boolean): void
+  subscribeMmoommRuntimeEvent<TType extends MmoommRuntimeEventType>(
+    type: TType,
+    listener: (payload: MmoommRuntimeEventPayload<TType>) => void
+  ): () => void
+  publishMmoommRuntimeEvent(event: MmoommRuntimeEvent): void
 }
 
 export const createMmoommWidgetController = (options: MmoommWidgetControllerOptions): MmoommWidgetController => {
   const isVisualShowcase = Boolean(options.visualLabScene?.objects.length)
   const subscribers = new Set<() => void>()
+  const runtimeEventSubscribers = new Set<(event: MmoommRuntimeEvent) => void>()
   let disposed = false
   let started = false
   let realtimeStatus: PlayCanvasWidgetRealtimeStatus = isVisualShowcase ? 'unavailable' : 'connecting'
@@ -95,475 +96,152 @@ export const createMmoommWidgetController = (options: MmoommWidgetControllerOpti
   let miningRequestController: AbortController | null = null
   let summaryRequestController: AbortController | null = null
   let tradeRequestController: AbortController | null = null
-  const unsubTargetState = options.mining?.onTargetStateChange((state) => {
-    if (!state) {
-      targetState = null
-    } else {
-      targetState = {
-        code: state.code,
-        distanceMeters: state.distanceMeters,
-        inRange: state.inRange
-      }
-    }
-    publish()
-  })
-
+  let gateTravelManager: MmoommGateTravelManager | null = null
+  let productionManager: ProductionManager | null = null
+  let missionManager: MissionManager | null = null
   let selectedVariant = options.visualLabScene?.variants?.[0]?.slug ?? options.visualLabScene?.objects[0]?.variant ?? null
 
-  const isControlAvailable = (): boolean =>
+  const isControlSessionAvailable = (): boolean =>
     options.canControlScene && localShipAssigned && isMmoommRealtimeMovementEnabled(realtimeStatus, options.canControlScene)
 
+  const isControlAvailable = (): boolean => controlLeaseManager.getControlCredential() !== null && !gateTravelManager?.isMovementBlocked()
+
+  const canOpenGateTravel = (): boolean =>
+    options.runtimeAccessMode === 'member' &&
+    !isVisualShowcase &&
+    options.canControlScene &&
+    Boolean(options.applicationId && options.widgetId && options.hostCapabilities.data)
+
+  const canUseProductionHost = (): boolean =>
+    options.runtimeAccessMode === 'member' &&
+    !isVisualShowcase &&
+    Boolean(options.applicationId && options.widgetId && options.hostCapabilities.data)
+
+  const canUseMissionHost = (): boolean =>
+    options.runtimeAccessMode === 'member' &&
+    !isVisualShowcase &&
+    Boolean(options.applicationId && options.widgetId && options.hostCapabilities.data)
+
   const resolveMiningActionLabel = (): PlayCanvasWidgetText => {
-    if (!targetCode) return localized('playcanvasCanvas.mining.needTarget', 'Click an asteroid to target it')
+    if (!targetCode) return localized('playcanvasCanvas.mining.needTarget', 'Select an asteroid')
     if (Date.now() < cooldownUntil) return localized('playcanvasCanvas.mining.cooldown', 'Laser is recharging')
     return localized('playcanvasCanvas.mining.fire', 'Fire mining laser')
   }
 
-  const resolveActions = (): readonly PlayCanvasWidgetActionModel[] => {
-    if (isVisualShowcase) return CAMERA_ACTIONS
-    const movementEnabled = isControlAvailable()
-    const actions: PlayCanvasWidgetActionModel[] = []
-    if (options.runtimeAccessMode === 'member') {
-      actions.push({
-        id: 'open-economy',
-        label: localized('playcanvasCanvas.openEconomy', 'Economy'),
-        icon: 'dialog',
-        disabled: false,
-        dialogId: 'economy'
-      })
-      actions.push({
-        id: 'fire-mining',
-        label: resolveMiningActionLabel(),
-        icon: 'action',
-        disabled: !movementEnabled || !targetCode || Date.now() < cooldownUntil || miningPending,
-        shortcut: 'f'
-      })
-    }
-    actions.push(
-      {
-        id: 'move-to-target',
-        label: localized('playcanvasCanvas.moveToTarget', 'Move to target'),
-        icon: 'navigate',
-        disabled: !movementEnabled,
-        shortcut: 'Enter'
-      },
-      {
-        id: 'stop',
-        label: localized('playcanvasCanvas.stop', 'Stop'),
-        icon: 'stop',
-        disabled: !movementEnabled,
-        shortcut: 'Escape'
-      },
-      ...CAMERA_ACTIONS
-    )
-    return actions
-  }
-
-  const resolveHudItems = (): PlayCanvasWidgetViewModel['hud']['items'] => {
-    if (options.runtimeAccessMode !== 'member' || isVisualShowcase) return []
-    const items: PlayCanvasWidgetViewModel['hud']['items'][number][] = []
-    const capacityKg = economySummary?.capacity.maxKg ?? null
-    const cargoUsedKg = cargoUsedOverride ?? economySummary?.capacity.usedKg ?? null
-    items.push(
-      cargoUsedKg !== null && capacityKg !== null
-        ? {
-            id: 'cargo',
-            message: localized('playcanvasCanvas.mining.cargo', 'Cargo: {{used}} / {{max}} kg', {
-              used: cargoUsedKg.toFixed(1),
-              max: capacityKg.toFixed(1)
-            })
-          }
-        : { id: 'cargo', message: localized('playcanvasCanvas.mining.cargoPending', 'Cargo: …') }
-    )
-    items.push({
-      id: 'gameplay-hint',
-      message: localized(
-        'playcanvasCanvas.gameplayHint',
-        'Your ship is blue; the amber ring is a station. Select a rock, then fire the mining laser. Fly to the station to trade.'
-      )
-    })
-    if (capacityKg !== null && capacityKg > 0 && cargoUsedKg !== null && cargoUsedKg / capacityKg >= 0.9) {
-      items.push({
-        id: 'cargo-warning',
-        tone: 'warning',
-        message: localized('playcanvasCanvas.mining.cargoNearFull', 'Cargo almost full — sell ore at the station')
-      })
-    }
-    const target = miningState?.asteroids.find((asteroid) => asteroid.code === (targetState?.code ?? targetCode))
-    if (target) {
-      if (targetState) {
-        items.push({
-          id: 'target',
-          message: localized('playcanvasCanvas.mining.targetInfo', '{{name}} — {{distance}} m ({{range}})', {
-            name: target.name,
-            distance: targetState.distanceMeters ?? '—',
-            range: localized(
-              targetState.inRange ? 'playcanvasCanvas.mining.inRange' : 'playcanvasCanvas.mining.outOfRange',
-              targetState.inRange ? 'in range' : 'out of range'
-            )
-          })
-        })
-      } else {
-        items.push({ id: 'target', message: { key: '', defaultValue: target.name } })
-      }
-    }
-    return items
-  }
-
-  const resolvePanels = (): PlayCanvasWidgetViewModel['panels'] => {
-    const scene = options.visualLabScene
-    if (!scene) return []
-    const variants =
-      scene.variants ??
-      Array.from(
-        new Map(
-          scene.objects.map((object, index) => [
-            object.variant,
-            { slug: object.variant, title: object.name, family: object.family, index: index + 1 }
-          ])
-        ).values()
-      )
-    if (variants.length === 0) return []
-    const selected = variants.find((variant) => variant.slug === selectedVariant)
-    return [
-      {
-        id: 'visual-variants',
-        label: localized('playcanvasCanvas.visualLab.variants', 'Visual variants'),
-        ...(selected
-          ? {
-              selectedSummary: localized('playcanvasCanvas.visualLab.selectedVariant', 'Selected: {{index}}. {{title}} · {{family}}', {
-                index: selected.index,
-                title: selected.title,
-                family: localized(`playcanvasCanvas.visualLab.families.${selected.family}`, selected.family)
-              })
-            }
-          : {}),
-        choices: variants.map((variant) => ({
-          value: variant.slug,
-          label: localized(`playcanvasCanvas.visualLab.variants.${variant.slug}`, variant.title),
-          detail: localized(`playcanvasCanvas.visualLab.families.${variant.family}`, variant.family),
-          pressed: variant.slug === selectedVariant
-        }))
-      }
-    ]
-  }
-
-  const resolveDialogs = (): PlayCanvasWidgetViewModel['dialogs'] => {
-    if (options.runtimeAccessMode !== 'member' || isVisualShowcase) return []
-
-    const sections: PlayCanvasWidgetDialogSection[] = []
-    if (!economySummary) {
-      const requestAvailable = Boolean(options.hostCapabilities.data && options.applicationId)
-      const message =
-        economySummaryError ??
-        (requestAvailable
-          ? localized('runtime.loading', 'Loading economy…')
-          : localized('runtime.economyErrors.generic', 'The trade could not be completed. Try again in a moment.'))
-      sections.push({
-        id: 'economy-summary',
-        rows: [
-          {
-            id: 'economy-summary-status',
-            label: localized('dashboard.widget.economy.title', 'Economy'),
-            value: message,
-            tone: economySummaryError || !requestAvailable ? 'error' : 'info'
-          }
-        ],
-        ...(economySummaryError && requestAvailable
-          ? { actions: [{ id: 'economy-retry', label: localized('runtime.retry', 'Retry') }] }
-          : {})
-      })
-      return [
-        {
-          id: 'economy',
-          title: localized('dashboard.widget.economy.title', 'Economy'),
-          closeLabel: localized('dashboard.widget.economy.close', 'Close'),
-          sections
-        }
-      ]
-    }
-
-    const summary = economySummary
-    sections.push({
-      id: 'wallet',
-      rows: [
-        {
-          id: 'wallet-balance',
-          label: localized('dashboard.widget.economy.wallet', 'Wallet'),
-          value: textValue(formatCurrencyAmount(summary.wallet.balance, summary.wallet.currency))
-        }
-      ]
-    })
-
-    const cargoRows = summary.cargo.map((entry) => {
-      const itemUnit = unitLabel(entry.unit)
-      const massUnit = localized('dashboard.widget.economy.massUnit', 'kg')
-      const quantity = formatAmount(entry.quantity)
-      const mass = formatAmount(entry.massKg)
-      const display = (language: 'en' | 'ru'): string =>
-        `${quantity} ${itemUnit.localized?.[language] ?? itemUnit.defaultValue} (${mass} ${
-          massUnit.localized?.[language] ?? massUnit.defaultValue
-        })`
-      return {
-        id: entry.nomenclatureCode,
-        label: nomenclatureLabel(entry.nomenclatureCode, entry.nomenclatureName),
-        value: textValue(display('en'), { en: display('en'), ru: display('ru') })
-      }
-    })
-    if (cargoRows.length === 0) {
-      cargoRows.push({ id: 'cargo-empty', label: localized('dashboard.widget.economy.cargo', 'Cargo'), value: textValue('—') })
-    }
-    sections.push({ id: 'cargo', title: localized('dashboard.widget.economy.cargo', 'Cargo'), rows: cargoRows })
-
-    const capacity = summary.capacity
-    const capacityValue = localized('dashboard.widget.economy.capacityValue', 'Used {{used}} of {{max}} kg', {
-      used: formatAmount(capacity.usedKg),
-      max: formatAmount(capacity.maxKg)
-    })
-    sections.push({
-      id: 'capacity',
-      title: localized('dashboard.widget.economy.capacity', 'Capacity'),
-      rows: [{ id: 'capacity-value', label: localized('dashboard.widget.economy.capacity', 'Capacity'), value: capacityValue }],
-      progress: {
-        value: Math.min(Math.max(capacity.usedKg, 0), Math.max(capacity.maxKg, 0)),
-        max: Math.max(capacity.maxKg, 0),
-        label: localized('dashboard.widget.economy.capacity', 'Capacity')
-      }
-    })
-
-    const entriesBySide: Partial<Record<EconomyMarketSide, EconomySummary['market'][number]>> = {}
-    for (const entry of summary.market) {
-      if (!entriesBySide[entry.side]) entriesBySide[entry.side] = entry
-    }
-    const fields: NonNullable<PlayCanvasWidgetDialogSection['fields']>[number][] = []
-    const actions: NonNullable<PlayCanvasWidgetDialogSection['actions']>[number][] = []
-    for (const side of ['sell', 'buy'] as const) {
-      const entry = entriesBySide[side]
-      if (!entry) continue
-      const quantity = side === 'sell' ? sellQuantity : buyQuantity
-      const quantityInvalid = quantity.trim() !== '' && parseTradeQuantity(quantity) === null
-      const tradeDisabledMessage = !summary.atStation
-        ? localized('dashboard.widget.economy.outOfStationTooltip', 'Approach a station to trade.')
-        : null
-      fields.push({
-        id: `${side}-quantity`,
-        label: localized('dashboard.widget.economy.quantityLabel', 'Quantity'),
-        value: quantity,
-        type: 'number',
-        min: 0,
-        step: 0.1,
-        disabled: tradeDisabledMessage !== null,
-        error: quantityInvalid,
-        helperText: quantityInvalid
-          ? localized('dashboard.widget.economy.quantityError', 'Enter a quantity greater than zero.')
-          : tradeDisabledMessage ?? localized('dashboard.widget.economy.quantityHelper', 'Enter the amount to trade.')
-      })
-      actions.push({
-        id: `economy-trade-${side}`,
-        label: localized(`dashboard.widget.economy.${side}`, side === 'sell' ? 'Sell' : 'Buy'),
-        disabled:
-          !summary.atStation ||
-          tradePending ||
-          quantity.trim() === '' ||
-          quantityInvalid ||
-          !options.hostCapabilities.data ||
-          !options.applicationId
-      })
-    }
-    const marketRows = summary.market.map((entry) => {
-      const price = formatAmount(entry.price)
-      const unit = unitLabel(entry.unit)
-      const currency = summary.wallet.currency
-      const display = (language: 'en' | 'ru'): string => `${price} ${currency} / ${unit.localized?.[language] ?? unit.defaultValue}`
-      return {
-        id: `${entry.side}:${entry.nomenclatureCode}`,
-        label: nomenclatureLabel(entry.nomenclatureCode, entry.nomenclatureName),
-        value: textValue(display('en'), { en: display('en'), ru: display('ru') })
-      }
-    })
-    if (marketRows.length === 0) {
-      marketRows.push({ id: 'market-empty', label: localized('dashboard.widget.economy.market', 'Market'), value: textValue('—') })
-    }
-    sections.push({
-      id: 'market',
-      title: localized('dashboard.widget.economy.market', 'Market'),
-      ...(summary.atStation && summary.stationName
-        ? {
-            description: localized('dashboard.widget.economy.atStationHint', 'Docked at {{station}}. Market is available.', {
-              station: summary.stationName
-            })
-          }
-        : !summary.atStation
-        ? { description: localized('dashboard.widget.economy.outOfStationTooltip', 'Approach a station to trade.') }
-        : {}),
-      rows: marketRows,
-      fields,
-      actions
-    })
-
-    if (economySummaryError) {
-      sections.push({
-        id: 'economy-summary-error',
-        rows: [
-          {
-            id: 'summary-error',
-            label: localized('dashboard.widget.economy.market', 'Market'),
-            value: economySummaryError,
-            tone: 'error'
-          }
-        ],
-        actions: [{ id: 'economy-retry', label: localized('runtime.retry', 'Retry') }]
-      })
-    }
-
-    if (tradeFeedback) {
-      sections.push({
-        id: 'trade-feedback',
-        rows: [
-          {
-            id: 'trade-result',
-            label: localized('dashboard.widget.economy.market', 'Market'),
-            value: tradeFeedback.message,
-            tone: tradeFeedback.tone
-          }
-        ]
-      })
-    }
-
-    const operationRows = summary.operations.map((operation) => {
-      const operationTypeKey = OPERATION_TYPE_KEYS[operation.type]
-      const operationLabel = operationTypeKey
-        ? localized(`dashboard.widget.economy.operationTypes.${operationTypeKey}`, operation.type)
-        : textValue(operation.type.replace(/([a-z0-9])([A-Z])/g, '$1 $2'))
-      return {
-        id: operation.id,
-        label: operationLabel,
-        value: textValue(
-          [
-            formatAmount(operation.quantity),
-            formatCurrencyAmount(operation.total, summary.wallet.currency),
-            formatOperationTimestamp(operation.occurredAt)
-          ].join(' · ')
-        )
-      }
-    })
-    if (operationRows.length === 0) {
-      operationRows.push({
-        id: 'operations-empty',
-        label: localized('dashboard.widget.economy.operationsEmpty', 'No operations yet'),
-        value: textValue('—')
-      })
-    }
-    sections.push({ id: 'operations', title: localized('dashboard.widget.economy.operations', 'Recent operations'), rows: operationRows })
-
-    return [
-      {
-        id: 'economy',
-        title: localized('dashboard.widget.economy.title', 'Economy'),
-        closeLabel: localized('dashboard.widget.economy.close', 'Close'),
-        sections
-      }
-    ]
-  }
-
-  const resolveAlerts = (): PlayCanvasWidgetViewModel['alerts'] => {
-    const alerts: PlayCanvasWidgetViewModel['alerts'][number][] = []
-    const realtimeAlerts: Partial<
-      Record<PlayCanvasWidgetRealtimeStatus, { tone: 'error' | 'info' | 'success' | 'warning'; message: PlayCanvasWidgetText }>
-    > = {
-      unauthorized: {
-        tone: 'error' as const,
-        message: localized('playcanvasCanvas.realtime.unauthorizedDescription', 'Realtime control is not available for your account.')
-      },
-      room_full: {
-        tone: 'warning' as const,
-        message: localized('playcanvasCanvas.realtime.roomFullDescription', 'Realtime room is full. Try again later.')
-      },
-      version_mismatch: {
-        tone: 'warning' as const,
-        message: localized('playcanvasCanvas.realtime.versionMismatchDescription', 'Realtime version mismatch. Reload the application.')
-      },
-      unavailable: {
-        tone: 'warning' as const,
-        message: localized('playcanvasCanvas.realtime.unavailableDescription', 'Realtime control is unavailable for this application.')
-      },
-      reconnecting: {
-        tone: 'info' as const,
-        message: localized('playcanvasCanvas.realtime.reconnectingDescription', 'Realtime control is reconnecting.')
-      },
-      restored: {
-        tone: 'success' as const,
-        message: localized('playcanvasCanvas.realtime.restoredDescription', 'Realtime control was restored.')
-      },
-      failed_reconnect: {
-        tone: 'warning' as const,
-        message: localized('playcanvasCanvas.realtime.failedReconnectDescription', 'Realtime control could not reconnect.')
-      },
-      disconnected: {
-        tone: 'warning' as const,
-        message: localized('playcanvasCanvas.realtime.disconnectedDescription', 'Realtime control is not connected.')
-      }
-    }
-    const realtimeAlert = isVisualShowcase ? null : realtimeAlerts[realtimeStatus] ?? null
-    if (realtimeAlert) alerts.push({ id: 'realtime-status', ...realtimeAlert, dismissible: false })
-    if (miningAlert) {
-      const message = miningAlert.code
-        ? localized(`runtime.economyErrors.${miningAlert.code}`, miningAlert.fallback)
-        : localized('runtime.economyErrors.generic', 'The request could not be completed.')
-      alerts.push({
-        id: 'mining-error',
-        tone: 'error',
-        message,
-        dismissible: true,
-        ...(miningAlert.code === 'ECONOMY_CAPACITY_EXCEEDED'
-          ? { action: { id: 'open-economy', label: localized('playcanvasCanvas.mining.sellOre', 'Sell ore') } }
-          : {})
-      })
-    }
-    return alerts
-  }
-
   let snapshot: PlayCanvasWidgetViewModel
-  const buildSnapshot = (): PlayCanvasWidgetViewModel => ({
-    status: isVisualShowcase
-      ? {
-          id: 'static',
-          message: localized('playcanvasCanvas.visualLab.staticMode', 'Static visual lab'),
-          tone: 'default',
-          testId: 'playcanvas-runtime-mode-status'
+  const buildSnapshot = (): PlayCanvasWidgetViewModel => {
+    const movementEnabled = isVisualShowcase ? false : isControlAvailable()
+    let canOpenGateTravelForSnapshot = false
+    if (options.runtimeAccessMode === 'member' && !isVisualShowcase) {
+      canOpenGateTravelForSnapshot = canOpenGateTravel()
+    }
+
+    let controlActions: MmoommWidgetModelContext['controlActions'] = null
+    let miningAction: MmoommWidgetModelContext['miningAction'] = null
+    if (options.runtimeAccessMode === 'member' && !isVisualShowcase) {
+      if (options.canControlScene) {
+        const acquireLabel = controlLeaseText('playcanvasCanvas.control.acquire', 'Take ship control', 'Взять управление кораблём')
+        const canAcquire = controlLeaseManager.canAcquire()
+        const shouldShowRelease = controlLeaseManager.hasUnexpiredLease() || controlLeaseManager.isReleaseRequested()
+        let release: NonNullable<MmoommWidgetModelContext['controlActions']>['release'] = null
+        if (shouldShowRelease) {
+          const releaseLabel = controlLeaseText(
+            'playcanvasCanvas.control.release',
+            'Release ship control',
+            'Освободить управление кораблём'
+          )
+          release = {
+            label: releaseLabel,
+            disabled: controlLeaseManager.isReleaseRequested() || !controlLeaseManager.hasUnexpiredLease()
+          }
         }
-      : {
-          id: realtimeStatus,
-          message: STATUS_TEXT[realtimeStatus],
-          tone:
-            realtimeStatus === 'unauthorized' || realtimeStatus === 'disconnected' || realtimeStatus === 'failed_reconnect'
-              ? 'error'
-              : realtimeStatus === 'restored'
-              ? 'success'
-              : realtimeStatus === 'connecting' || realtimeStatus === 'reconnecting'
-              ? 'info'
-              : realtimeStatus === 'unavailable' || realtimeStatus === 'room_full' || realtimeStatus === 'version_mismatch'
-              ? 'warning'
-              : 'default',
-          testId: 'playcanvas-realtime-status'
-        },
-    participants: participantSummary,
-    ...(!isVisualShowcase ? { participantLabel: localized('playcanvasCanvas.participantsLabel', 'Ships') } : {}),
-    showViewOnly:
-      !isVisualShowcase &&
-      (realtimeStatus === 'connected' || realtimeStatus === 'restored') &&
-      (!options.canControlScene || !localShipAssigned),
-    actions: resolveActions(),
-    hud: { visible: options.runtimeAccessMode === 'member' && !isVisualShowcase, items: resolveHudItems() },
-    panels: resolvePanels(),
-    dialogs: resolveDialogs(),
-    alerts: resolveAlerts()
-  })
+        controlActions = { canAcquire, acquireLabel, release }
+      }
+      const label = resolveMiningActionLabel()
+      miningAction = {
+        label,
+        disabled: !movementEnabled || !targetCode || Date.now() < cooldownUntil || miningPending
+      }
+    }
+
+    let hud: MmoommWidgetModelContext['hud'] = null
+    if (options.runtimeAccessMode === 'member' && !isVisualShowcase) {
+      const capacityKg = economySummary?.capacity.maxKg ?? null
+      const cargoUsedKg = cargoUsedOverride ?? economySummary?.capacity.usedKg ?? null
+      const target = miningState?.asteroids.find((asteroid) => asteroid.code === (targetState?.code ?? targetCode))
+      const controlLease = options.canControlScene
+        ? {
+            message: controlLeaseManager.getStatusMessage({ realtimeStatus, localShipAssigned }),
+            hasError: controlLeaseManager.hasError()
+          }
+        : null
+      hud = {
+        capacityKg,
+        cargoUsedKg,
+        controlLease,
+        targetName: target?.name ?? null,
+        targetState
+      }
+    }
+
+    if (options.runtimeAccessMode !== 'member' || isVisualShowcase) {
+      canOpenGateTravelForSnapshot = canOpenGateTravel()
+    }
+    const gateTravelPanel = canOpenGateTravelForSnapshot && gateTravelManager ? gateTravelManager.getPanel() : null
+    const productionPanels =
+      options.runtimeAccessMode === 'member' && !isVisualShowcase && productionManager ? productionManager.getPanels() : []
+    const canBuildMemberDialogs = options.runtimeAccessMode === 'member' && !isVisualShowcase
+    const gateTravelDialog =
+      canBuildMemberDialogs && canOpenGateTravelForSnapshot && gateTravelManager ? gateTravelManager.getDialog() : null
+    const productionDialog = canBuildMemberDialogs && productionManager ? productionManager.getDialog() : null
+    const missionDialog = canBuildMemberDialogs && missionManager ? missionManager.getDialog() : null
+
+    const context: MmoommWidgetModelContext = {
+      runtimeAccessMode: options.runtimeAccessMode,
+      isVisualShowcase,
+      canControlScene: options.canControlScene,
+      canRequestEconomy: canBuildMemberDialogs && Boolean(options.hostCapabilities.data && options.applicationId),
+      realtimeStatus,
+      participantSummary,
+      localShipAssigned,
+      movementEnabled,
+      miningAction,
+      controlActions,
+      hud,
+      visualLabScene: options.visualLabScene ?? null,
+      selectedVariant,
+      canOpenGateTravel: canOpenGateTravelForSnapshot,
+      gateTravelPanel,
+      productionPanels,
+      gateTravelDialog,
+      productionDialog,
+      economySummary,
+      economySummaryError,
+      buyQuantity,
+      sellQuantity,
+      tradePending,
+      tradeFeedback,
+      miningAlert
+    }
+    const viewModel = buildMmoommWidgetViewModel(context)
+    return missionDialog ? { ...viewModel, dialogs: [...(viewModel.dialogs ?? []), missionDialog] } : viewModel
+  }
 
   const publish = (): void => {
     if (disposed) return
     snapshot = buildSnapshot()
     for (const listener of subscribers) listener()
+  }
+
+  const publishRuntimeEvent = (event: MmoommRuntimeEvent): void => {
+    if (disposed) return
+    for (const listener of runtimeEventSubscribers) {
+      try {
+        listener(event)
+      } catch {
+        // UI listeners cannot interrupt authoritative runtime event delivery.
+      }
+    }
   }
 
   const controller: MmoommWidgetController = {
@@ -575,8 +253,17 @@ export const createMmoommWidgetController = (options: MmoommWidgetControllerOpti
     dispatch: (input) => handleInput(input),
     start: () => startDataRefresh(),
     dispose: () => dispose(),
+    getControlCredential: () => controlLeaseManager.getControlCredential(),
     setRealtimeStatus: (status) => {
+      const previousStatus = realtimeStatus
       realtimeStatus = status
+      if (status === 'unauthorized') controlLeaseManager.release()
+      if (
+        status === 'restored' ||
+        (status === 'connected' && ['reconnecting', 'disconnected', 'failed_reconnect'].includes(previousStatus))
+      ) {
+        void productionManager?.load(true)
+      }
       publish()
     },
     setParticipants: (summary) => {
@@ -585,8 +272,17 @@ export const createMmoommWidgetController = (options: MmoommWidgetControllerOpti
     },
     setLocalShipAssigned: (assigned) => {
       localShipAssigned = assigned
+      if (!assigned) controlLeaseManager.release()
       publish()
-    }
+    },
+    subscribeMmoommRuntimeEvent: (type, listener) => {
+      const handler = (event: MmoommRuntimeEvent): void => {
+        if (event.type === type) listener(event.payload as MmoommRuntimeEventPayload<typeof type>)
+      }
+      runtimeEventSubscribers.add(handler)
+      return () => runtimeEventSubscribers.delete(handler)
+    },
+    publishMmoommRuntimeEvent: (event) => publishRuntimeEvent(event)
   }
 
   const setMiningTarget = (code: string | null, nextHoverCode = hoverCode): void => {
@@ -599,6 +295,21 @@ export const createMmoommWidgetController = (options: MmoommWidgetControllerOpti
 
   const activate = (actionId: string): void => {
     if (actionId === 'open-economy') return
+    if (actionId === 'open-gate-travel') {
+      if (canOpenGateTravel()) gateTravelManager?.open()
+      return
+    }
+    if (gateTravelManager?.activate(actionId)) return
+    if (productionManager?.activate(actionId)) return
+    if (missionManager?.activate(actionId)) return
+    if (actionId === 'acquire-control') {
+      controlLeaseManager.acquire()
+      return
+    }
+    if (actionId === 'release-control') {
+      controlLeaseManager.release()
+      return
+    }
     if (actionId === 'economy-retry') {
       economySummaryError = null
       publish()
@@ -641,16 +352,28 @@ export const createMmoommWidgetController = (options: MmoommWidgetControllerOpti
       return
     }
     if (input.type === 'select') {
-      if (input.panelId !== 'visual-variants' || !options.visualLabScene?.variants?.some((variant) => variant.slug === input.value)) return
-      selectedVariant = input.value
-      options.focusVariant?.(input.value)
-      publish()
+      if (input.panelId === 'gate-destinations') {
+        gateTravelManager?.select(input.value)
+        return
+      }
+      if (input.panelId.startsWith('production-')) {
+        productionManager?.select(input.panelId, input.value)
+        return
+      }
+      if (input.panelId === 'visual-variants' && options.visualLabScene?.variants?.some((variant) => variant.slug === input.value)) {
+        selectedVariant = input.value
+        options.focusVariant?.(input.value)
+        publish()
+      }
       return
     }
     if (input.type === 'change-field') {
       if (input.fieldId === 'sell-quantity') sellQuantity = input.value
       else if (input.fieldId === 'buy-quantity') buyQuantity = input.value
-      else return
+      else if (input.fieldId.startsWith('production-batches:')) {
+        productionManager?.setBatchCount(input.fieldId.slice('production-batches:'.length), input.value)
+        return
+      } else return
       publish()
       return
     }
@@ -701,21 +424,118 @@ export const createMmoommWidgetController = (options: MmoommWidgetControllerOpti
     method: 'GET' | 'POST',
     body?: unknown,
     idempotencyKey?: string,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    queryParameters?: Readonly<Record<string, string>>
   ): Promise<unknown> => {
     const data = options.hostCapabilities.data
     if (options.runtimeAccessMode !== 'member' || !data || !options.applicationId) throw new Error('Runtime data is unavailable.')
+    const query = {
+      ...(options.currentWorkspaceId?.trim() ? { workspaceId: options.currentWorkspaceId.trim() } : {}),
+      ...queryParameters
+    }
     return data.request(
       {
         method,
         path,
-        ...(options.currentWorkspaceId?.trim() ? { query: { workspaceId: options.currentWorkspaceId.trim() } } : {}),
+        ...(Object.keys(query).length > 0 ? { query } : {}),
         ...(body !== undefined ? { body } : {}),
         ...(idempotencyKey ? { idempotencyKey } : {})
       },
       signal
     )
   }
+
+  const controlLeaseManager = createWidgetControlLeaseManager({
+    ...(options.widgetId === undefined ? {} : { widgetId: options.widgetId }),
+    canAcquireFromContext: () =>
+      options.runtimeAccessMode === 'member' &&
+      Boolean(options.applicationId && options.widgetId && options.hostCapabilities.data) &&
+      isControlSessionAvailable(),
+    isControlSessionAvailable,
+    isDisposed: () => disposed,
+    createUuidV7: () => options.hostCapabilities.createUuidV7(),
+    requestCommand: (request, widgetId) => requestData('/mmoomm/commands', 'POST', request, request.operationId, undefined, { widgetId }),
+    publish
+  })
+
+  if (canOpenGateTravel()) {
+    gateTravelManager = createMmoommGateTravelManager({
+      canTravel: () => canOpenGateTravel() && isControlSessionAvailable(),
+      createUuidV7: () => options.hostCapabilities.createUuidV7(),
+      requestCatalog: (collectionCodename, signal) =>
+        requestData(
+          '/datasources/records/union',
+          'POST',
+          {
+            datasource: {
+              kind: 'records.union',
+              targets: [{ objectCollectionCodename: collectionCodename }],
+              projectedFields:
+                collectionCodename === 'FlightGate'
+                  ? ['Code', 'NameEn', 'NameRu', 'RouteCode', 'WorldId', 'DestinationWorldId']
+                  : ['Code', 'NameEn', 'NameRu']
+            },
+            limit: 1000,
+            offset: 0
+          },
+          undefined,
+          signal
+        ),
+      requestCommand: (command) =>
+        requestData('/mmoomm/commands', 'POST', command, command.operationId, undefined, { widgetId: options.widgetId! }),
+      publish
+    })
+  }
+
+  productionManager = createMmoommProductionManager({
+    canUseHost: canUseProductionHost,
+    createUuidV7: () => options.hostCapabilities.createUuidV7(),
+    requestCatalog: (collection, signal) =>
+      requestData(
+        '/datasources/records/union',
+        'POST',
+        {
+          datasource: {
+            kind: 'records.union',
+            targets: [{ objectCollectionCodename: collection }],
+            projectedFields:
+              collection === 'ProductionFacility'
+                ? ['OwnerUserId', 'WorldId']
+                : collection === 'ProductionState'
+                ? ['OwnerUserId', 'FacilityId', 'WorldId', 'Revision', 'StateJson']
+                : ['Code', 'NameEn', 'NameRu']
+          },
+          limit: 1000,
+          offset: 0
+        },
+        undefined,
+        signal
+      ),
+    requestCommand: (command) =>
+      requestData('/mmoomm/commands', 'POST', command, command.operationId, undefined, { widgetId: options.widgetId! }),
+    publish
+  })
+
+  missionManager = createMmoommMissionManager({
+    canUseHost: canUseMissionHost,
+    createUuidV7: () => options.hostCapabilities.createUuidV7(),
+    requestCommand: (command) =>
+      requestData('/mmoomm/commands', 'POST', command, command.operationId, undefined, { widgetId: options.widgetId! }),
+    publish
+  })
+
+  const unsubTargetState = options.mining?.onTargetStateChange((state) => {
+    if (!state) {
+      targetState = null
+    } else {
+      targetState = {
+        code: state.code,
+        distanceMeters: state.distanceMeters,
+        inRange: state.inRange
+      }
+    }
+    publish()
+  })
 
   const applyMiningState = (next: EconomyMiningState): void => {
     miningState = next
@@ -814,6 +634,7 @@ export const createMmoommWidgetController = (options: MmoommWidgetControllerOpti
           capacity: { ...economySummary.capacity, usedKg }
         }
       }
+      if (miningAlert?.code === 'ECONOMY_CAPACITY_EXCEEDED' && usedKg < summary.capacity.maxKg) miningAlert = null
       cargoUsedOverride = usedKg
       tradeFeedback = {
         tone: 'success',
@@ -850,17 +671,26 @@ export const createMmoommWidgetController = (options: MmoommWidgetControllerOpti
     started = true
     void refreshMiningState()
     void refreshEconomySummary()
+    void productionManager?.load()
+    void missionManager?.load()
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', handleVisibilityChange)
     }
   }
 
   const handleVisibilityChange = (): void => {
-    if (typeof document === 'undefined' || document.visibilityState === 'hidden' || disposed || !started) return
+    if (typeof document === 'undefined') return
+    if (document.visibilityState === 'hidden') {
+      controlLeaseManager.release()
+      return
+    }
+    if (disposed || !started) return
     if (miningTimer) clearTimeout(miningTimer)
     if (summaryTimer) clearTimeout(summaryTimer)
     void refreshMiningState()
     void refreshEconomySummary()
+    void productionManager?.load(true)
+    void missionManager?.load(true)
   }
 
   const fireMining = async (): Promise<void> => {
@@ -935,12 +765,18 @@ export const createMmoommWidgetController = (options: MmoommWidgetControllerOpti
     void Promise.resolve()
       .then(() => options.hostCapabilities.data?.invalidateQueryFamily(queryKeyPrefix))
       .catch(() => undefined)
+    void missionManager?.load(true)
     publish()
   }
 
   const dispose = (): void => {
     if (disposed) return
+    controlLeaseManager.release()
+    gateTravelManager?.dispose()
+    productionManager?.dispose()
+    missionManager?.dispose()
     disposed = true
+    controlLeaseManager.clearTimers()
     if (miningTimer) clearTimeout(miningTimer)
     if (summaryTimer) clearTimeout(summaryTimer)
     if (cooldownTimer) clearTimeout(cooldownTimer)
@@ -951,6 +787,7 @@ export const createMmoommWidgetController = (options: MmoommWidgetControllerOpti
     if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', handleVisibilityChange)
     unsubTargetState?.()
     subscribers.clear()
+    runtimeEventSubscribers.clear()
   }
 
   // Bind handlers after their declarations so the controller always observes

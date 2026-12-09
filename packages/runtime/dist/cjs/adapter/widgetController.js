@@ -3,10 +3,16 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.createMmoommWidgetController = void 0;
 const mmoomm_contracts_1 = require("@teknokomo/mmoomm-contracts");
 const contract_js_1 = require("../realtime/contract.js");
+const gateTravel_js_1 = require("./gateTravel.js");
+const missionWidgetController_js_1 = require("./missionWidgetController.js");
+const productionWidgetController_js_1 = require("./productionWidgetController.js");
+const widgetControlLease_js_1 = require("./widgetControlLease.js");
+const widgetControllerModel_js_1 = require("./widgetControllerModel.js");
 const widgetControllerText_js_1 = require("./widgetControllerText.js");
 const createMmoommWidgetController = (options) => {
     const isVisualShowcase = Boolean(options.visualLabScene?.objects.length);
     const subscribers = new Set();
+    const runtimeEventSubscribers = new Set();
     let disposed = false;
     let started = false;
     let realtimeStatus = isVisualShowcase ? 'unavailable' : 'connecting';
@@ -33,441 +39,135 @@ const createMmoommWidgetController = (options) => {
     let miningRequestController = null;
     let summaryRequestController = null;
     let tradeRequestController = null;
-    const unsubTargetState = options.mining?.onTargetStateChange((state) => {
-        if (!state) {
-            targetState = null;
-        }
-        else {
-            targetState = {
-                code: state.code,
-                distanceMeters: state.distanceMeters,
-                inRange: state.inRange
-            };
-        }
-        publish();
-    });
+    let gateTravelManager = null;
+    let productionManager = null;
+    let missionManager = null;
     let selectedVariant = options.visualLabScene?.variants?.[0]?.slug ?? options.visualLabScene?.objects[0]?.variant ?? null;
-    const isControlAvailable = () => options.canControlScene && localShipAssigned && (0, contract_js_1.isMmoommRealtimeMovementEnabled)(realtimeStatus, options.canControlScene);
+    const isControlSessionAvailable = () => options.canControlScene && localShipAssigned && (0, contract_js_1.isMmoommRealtimeMovementEnabled)(realtimeStatus, options.canControlScene);
+    const isControlAvailable = () => controlLeaseManager.getControlCredential() !== null && !gateTravelManager?.isMovementBlocked();
+    const canOpenGateTravel = () => options.runtimeAccessMode === 'member' &&
+        !isVisualShowcase &&
+        options.canControlScene &&
+        Boolean(options.applicationId && options.widgetId && options.hostCapabilities.data);
+    const canUseProductionHost = () => options.runtimeAccessMode === 'member' &&
+        !isVisualShowcase &&
+        Boolean(options.applicationId && options.widgetId && options.hostCapabilities.data);
+    const canUseMissionHost = () => options.runtimeAccessMode === 'member' &&
+        !isVisualShowcase &&
+        Boolean(options.applicationId && options.widgetId && options.hostCapabilities.data);
     const resolveMiningActionLabel = () => {
         if (!targetCode)
-            return (0, widgetControllerText_js_1.localized)('playcanvasCanvas.mining.needTarget', 'Click an asteroid to target it');
+            return (0, widgetControllerText_js_1.localized)('playcanvasCanvas.mining.needTarget', 'Select an asteroid');
         if (Date.now() < cooldownUntil)
             return (0, widgetControllerText_js_1.localized)('playcanvasCanvas.mining.cooldown', 'Laser is recharging');
         return (0, widgetControllerText_js_1.localized)('playcanvasCanvas.mining.fire', 'Fire mining laser');
     };
-    const resolveActions = () => {
-        if (isVisualShowcase)
-            return widgetControllerText_js_1.CAMERA_ACTIONS;
-        const movementEnabled = isControlAvailable();
-        const actions = [];
-        if (options.runtimeAccessMode === 'member') {
-            actions.push({
-                id: 'open-economy',
-                label: (0, widgetControllerText_js_1.localized)('playcanvasCanvas.openEconomy', 'Economy'),
-                icon: 'dialog',
-                disabled: false,
-                dialogId: 'economy'
-            });
-            actions.push({
-                id: 'fire-mining',
-                label: resolveMiningActionLabel(),
-                icon: 'action',
-                disabled: !movementEnabled || !targetCode || Date.now() < cooldownUntil || miningPending,
-                shortcut: 'f'
-            });
-        }
-        actions.push({
-            id: 'move-to-target',
-            label: (0, widgetControllerText_js_1.localized)('playcanvasCanvas.moveToTarget', 'Move to target'),
-            icon: 'navigate',
-            disabled: !movementEnabled,
-            shortcut: 'Enter'
-        }, {
-            id: 'stop',
-            label: (0, widgetControllerText_js_1.localized)('playcanvasCanvas.stop', 'Stop'),
-            icon: 'stop',
-            disabled: !movementEnabled,
-            shortcut: 'Escape'
-        }, ...widgetControllerText_js_1.CAMERA_ACTIONS);
-        return actions;
-    };
-    const resolveHudItems = () => {
-        if (options.runtimeAccessMode !== 'member' || isVisualShowcase)
-            return [];
-        const items = [];
-        const capacityKg = economySummary?.capacity.maxKg ?? null;
-        const cargoUsedKg = cargoUsedOverride ?? economySummary?.capacity.usedKg ?? null;
-        items.push(cargoUsedKg !== null && capacityKg !== null
-            ? {
-                id: 'cargo',
-                message: (0, widgetControllerText_js_1.localized)('playcanvasCanvas.mining.cargo', 'Cargo: {{used}} / {{max}} kg', {
-                    used: cargoUsedKg.toFixed(1),
-                    max: capacityKg.toFixed(1)
-                })
-            }
-            : { id: 'cargo', message: (0, widgetControllerText_js_1.localized)('playcanvasCanvas.mining.cargoPending', 'Cargo: …') });
-        items.push({
-            id: 'gameplay-hint',
-            message: (0, widgetControllerText_js_1.localized)('playcanvasCanvas.gameplayHint', 'Your ship is blue; the amber ring is a station. Select a rock, then fire the mining laser. Fly to the station to trade.')
-        });
-        if (capacityKg !== null && capacityKg > 0 && cargoUsedKg !== null && cargoUsedKg / capacityKg >= 0.9) {
-            items.push({
-                id: 'cargo-warning',
-                tone: 'warning',
-                message: (0, widgetControllerText_js_1.localized)('playcanvasCanvas.mining.cargoNearFull', 'Cargo almost full — sell ore at the station')
-            });
-        }
-        const target = miningState?.asteroids.find((asteroid) => asteroid.code === (targetState?.code ?? targetCode));
-        if (target) {
-            if (targetState) {
-                items.push({
-                    id: 'target',
-                    message: (0, widgetControllerText_js_1.localized)('playcanvasCanvas.mining.targetInfo', '{{name}} — {{distance}} m ({{range}})', {
-                        name: target.name,
-                        distance: targetState.distanceMeters ?? '—',
-                        range: (0, widgetControllerText_js_1.localized)(targetState.inRange ? 'playcanvasCanvas.mining.inRange' : 'playcanvasCanvas.mining.outOfRange', targetState.inRange ? 'in range' : 'out of range')
-                    })
-                });
-            }
-            else {
-                items.push({ id: 'target', message: { key: '', defaultValue: target.name } });
-            }
-        }
-        return items;
-    };
-    const resolvePanels = () => {
-        const scene = options.visualLabScene;
-        if (!scene)
-            return [];
-        const variants = scene.variants ??
-            Array.from(new Map(scene.objects.map((object, index) => [
-                object.variant,
-                { slug: object.variant, title: object.name, family: object.family, index: index + 1 }
-            ])).values());
-        if (variants.length === 0)
-            return [];
-        const selected = variants.find((variant) => variant.slug === selectedVariant);
-        return [
-            {
-                id: 'visual-variants',
-                label: (0, widgetControllerText_js_1.localized)('playcanvasCanvas.visualLab.variants', 'Visual variants'),
-                ...(selected
-                    ? {
-                        selectedSummary: (0, widgetControllerText_js_1.localized)('playcanvasCanvas.visualLab.selectedVariant', 'Selected: {{index}}. {{title}} · {{family}}', {
-                            index: selected.index,
-                            title: selected.title,
-                            family: (0, widgetControllerText_js_1.localized)(`playcanvasCanvas.visualLab.families.${selected.family}`, selected.family)
-                        })
-                    }
-                    : {}),
-                choices: variants.map((variant) => ({
-                    value: variant.slug,
-                    label: (0, widgetControllerText_js_1.localized)(`playcanvasCanvas.visualLab.variants.${variant.slug}`, variant.title),
-                    detail: (0, widgetControllerText_js_1.localized)(`playcanvasCanvas.visualLab.families.${variant.family}`, variant.family),
-                    pressed: variant.slug === selectedVariant
-                }))
-            }
-        ];
-    };
-    const resolveDialogs = () => {
-        if (options.runtimeAccessMode !== 'member' || isVisualShowcase)
-            return [];
-        const sections = [];
-        if (!economySummary) {
-            const requestAvailable = Boolean(options.hostCapabilities.data && options.applicationId);
-            const message = economySummaryError ??
-                (requestAvailable
-                    ? (0, widgetControllerText_js_1.localized)('runtime.loading', 'Loading economy…')
-                    : (0, widgetControllerText_js_1.localized)('runtime.economyErrors.generic', 'The trade could not be completed. Try again in a moment.'));
-            sections.push({
-                id: 'economy-summary',
-                rows: [
-                    {
-                        id: 'economy-summary-status',
-                        label: (0, widgetControllerText_js_1.localized)('dashboard.widget.economy.title', 'Economy'),
-                        value: message,
-                        tone: economySummaryError || !requestAvailable ? 'error' : 'info'
-                    }
-                ],
-                ...(economySummaryError && requestAvailable
-                    ? { actions: [{ id: 'economy-retry', label: (0, widgetControllerText_js_1.localized)('runtime.retry', 'Retry') }] }
-                    : {})
-            });
-            return [
-                {
-                    id: 'economy',
-                    title: (0, widgetControllerText_js_1.localized)('dashboard.widget.economy.title', 'Economy'),
-                    closeLabel: (0, widgetControllerText_js_1.localized)('dashboard.widget.economy.close', 'Close'),
-                    sections
-                }
-            ];
-        }
-        const summary = economySummary;
-        sections.push({
-            id: 'wallet',
-            rows: [
-                {
-                    id: 'wallet-balance',
-                    label: (0, widgetControllerText_js_1.localized)('dashboard.widget.economy.wallet', 'Wallet'),
-                    value: (0, widgetControllerText_js_1.textValue)((0, widgetControllerText_js_1.formatCurrencyAmount)(summary.wallet.balance, summary.wallet.currency))
-                }
-            ]
-        });
-        const cargoRows = summary.cargo.map((entry) => {
-            const itemUnit = (0, widgetControllerText_js_1.unitLabel)(entry.unit);
-            const massUnit = (0, widgetControllerText_js_1.localized)('dashboard.widget.economy.massUnit', 'kg');
-            const quantity = (0, widgetControllerText_js_1.formatAmount)(entry.quantity);
-            const mass = (0, widgetControllerText_js_1.formatAmount)(entry.massKg);
-            const display = (language) => `${quantity} ${itemUnit.localized?.[language] ?? itemUnit.defaultValue} (${mass} ${massUnit.localized?.[language] ?? massUnit.defaultValue})`;
-            return {
-                id: entry.nomenclatureCode,
-                label: (0, widgetControllerText_js_1.nomenclatureLabel)(entry.nomenclatureCode, entry.nomenclatureName),
-                value: (0, widgetControllerText_js_1.textValue)(display('en'), { en: display('en'), ru: display('ru') })
-            };
-        });
-        if (cargoRows.length === 0) {
-            cargoRows.push({ id: 'cargo-empty', label: (0, widgetControllerText_js_1.localized)('dashboard.widget.economy.cargo', 'Cargo'), value: (0, widgetControllerText_js_1.textValue)('—') });
-        }
-        sections.push({ id: 'cargo', title: (0, widgetControllerText_js_1.localized)('dashboard.widget.economy.cargo', 'Cargo'), rows: cargoRows });
-        const capacity = summary.capacity;
-        const capacityValue = (0, widgetControllerText_js_1.localized)('dashboard.widget.economy.capacityValue', 'Used {{used}} of {{max}} kg', {
-            used: (0, widgetControllerText_js_1.formatAmount)(capacity.usedKg),
-            max: (0, widgetControllerText_js_1.formatAmount)(capacity.maxKg)
-        });
-        sections.push({
-            id: 'capacity',
-            title: (0, widgetControllerText_js_1.localized)('dashboard.widget.economy.capacity', 'Capacity'),
-            rows: [{ id: 'capacity-value', label: (0, widgetControllerText_js_1.localized)('dashboard.widget.economy.capacity', 'Capacity'), value: capacityValue }],
-            progress: {
-                value: Math.min(Math.max(capacity.usedKg, 0), Math.max(capacity.maxKg, 0)),
-                max: Math.max(capacity.maxKg, 0),
-                label: (0, widgetControllerText_js_1.localized)('dashboard.widget.economy.capacity', 'Capacity')
-            }
-        });
-        const entriesBySide = {};
-        for (const entry of summary.market) {
-            if (!entriesBySide[entry.side])
-                entriesBySide[entry.side] = entry;
-        }
-        const fields = [];
-        const actions = [];
-        for (const side of ['sell', 'buy']) {
-            const entry = entriesBySide[side];
-            if (!entry)
-                continue;
-            const quantity = side === 'sell' ? sellQuantity : buyQuantity;
-            const quantityInvalid = quantity.trim() !== '' && (0, widgetControllerText_js_1.parseTradeQuantity)(quantity) === null;
-            const tradeDisabledMessage = !summary.atStation
-                ? (0, widgetControllerText_js_1.localized)('dashboard.widget.economy.outOfStationTooltip', 'Approach a station to trade.')
-                : null;
-            fields.push({
-                id: `${side}-quantity`,
-                label: (0, widgetControllerText_js_1.localized)('dashboard.widget.economy.quantityLabel', 'Quantity'),
-                value: quantity,
-                type: 'number',
-                min: 0,
-                step: 0.1,
-                disabled: tradeDisabledMessage !== null,
-                error: quantityInvalid,
-                helperText: quantityInvalid
-                    ? (0, widgetControllerText_js_1.localized)('dashboard.widget.economy.quantityError', 'Enter a quantity greater than zero.')
-                    : tradeDisabledMessage ?? (0, widgetControllerText_js_1.localized)('dashboard.widget.economy.quantityHelper', 'Enter the amount to trade.')
-            });
-            actions.push({
-                id: `economy-trade-${side}`,
-                label: (0, widgetControllerText_js_1.localized)(`dashboard.widget.economy.${side}`, side === 'sell' ? 'Sell' : 'Buy'),
-                disabled: !summary.atStation ||
-                    tradePending ||
-                    quantity.trim() === '' ||
-                    quantityInvalid ||
-                    !options.hostCapabilities.data ||
-                    !options.applicationId
-            });
-        }
-        const marketRows = summary.market.map((entry) => {
-            const price = (0, widgetControllerText_js_1.formatAmount)(entry.price);
-            const unit = (0, widgetControllerText_js_1.unitLabel)(entry.unit);
-            const currency = summary.wallet.currency;
-            const display = (language) => `${price} ${currency} / ${unit.localized?.[language] ?? unit.defaultValue}`;
-            return {
-                id: `${entry.side}:${entry.nomenclatureCode}`,
-                label: (0, widgetControllerText_js_1.nomenclatureLabel)(entry.nomenclatureCode, entry.nomenclatureName),
-                value: (0, widgetControllerText_js_1.textValue)(display('en'), { en: display('en'), ru: display('ru') })
-            };
-        });
-        if (marketRows.length === 0) {
-            marketRows.push({ id: 'market-empty', label: (0, widgetControllerText_js_1.localized)('dashboard.widget.economy.market', 'Market'), value: (0, widgetControllerText_js_1.textValue)('—') });
-        }
-        sections.push({
-            id: 'market',
-            title: (0, widgetControllerText_js_1.localized)('dashboard.widget.economy.market', 'Market'),
-            ...(summary.atStation && summary.stationName
-                ? {
-                    description: (0, widgetControllerText_js_1.localized)('dashboard.widget.economy.atStationHint', 'Docked at {{station}}. Market is available.', {
-                        station: summary.stationName
-                    })
-                }
-                : !summary.atStation
-                    ? { description: (0, widgetControllerText_js_1.localized)('dashboard.widget.economy.outOfStationTooltip', 'Approach a station to trade.') }
-                    : {}),
-            rows: marketRows,
-            fields,
-            actions
-        });
-        if (economySummaryError) {
-            sections.push({
-                id: 'economy-summary-error',
-                rows: [
-                    {
-                        id: 'summary-error',
-                        label: (0, widgetControllerText_js_1.localized)('dashboard.widget.economy.market', 'Market'),
-                        value: economySummaryError,
-                        tone: 'error'
-                    }
-                ],
-                actions: [{ id: 'economy-retry', label: (0, widgetControllerText_js_1.localized)('runtime.retry', 'Retry') }]
-            });
-        }
-        if (tradeFeedback) {
-            sections.push({
-                id: 'trade-feedback',
-                rows: [
-                    {
-                        id: 'trade-result',
-                        label: (0, widgetControllerText_js_1.localized)('dashboard.widget.economy.market', 'Market'),
-                        value: tradeFeedback.message,
-                        tone: tradeFeedback.tone
-                    }
-                ]
-            });
-        }
-        const operationRows = summary.operations.map((operation) => {
-            const operationTypeKey = widgetControllerText_js_1.OPERATION_TYPE_KEYS[operation.type];
-            const operationLabel = operationTypeKey
-                ? (0, widgetControllerText_js_1.localized)(`dashboard.widget.economy.operationTypes.${operationTypeKey}`, operation.type)
-                : (0, widgetControllerText_js_1.textValue)(operation.type.replace(/([a-z0-9])([A-Z])/g, '$1 $2'));
-            return {
-                id: operation.id,
-                label: operationLabel,
-                value: (0, widgetControllerText_js_1.textValue)([
-                    (0, widgetControllerText_js_1.formatAmount)(operation.quantity),
-                    (0, widgetControllerText_js_1.formatCurrencyAmount)(operation.total, summary.wallet.currency),
-                    (0, widgetControllerText_js_1.formatOperationTimestamp)(operation.occurredAt)
-                ].join(' · '))
-            };
-        });
-        if (operationRows.length === 0) {
-            operationRows.push({
-                id: 'operations-empty',
-                label: (0, widgetControllerText_js_1.localized)('dashboard.widget.economy.operationsEmpty', 'No operations yet'),
-                value: (0, widgetControllerText_js_1.textValue)('—')
-            });
-        }
-        sections.push({ id: 'operations', title: (0, widgetControllerText_js_1.localized)('dashboard.widget.economy.operations', 'Recent operations'), rows: operationRows });
-        return [
-            {
-                id: 'economy',
-                title: (0, widgetControllerText_js_1.localized)('dashboard.widget.economy.title', 'Economy'),
-                closeLabel: (0, widgetControllerText_js_1.localized)('dashboard.widget.economy.close', 'Close'),
-                sections
-            }
-        ];
-    };
-    const resolveAlerts = () => {
-        const alerts = [];
-        const realtimeAlerts = {
-            unauthorized: {
-                tone: 'error',
-                message: (0, widgetControllerText_js_1.localized)('playcanvasCanvas.realtime.unauthorizedDescription', 'Realtime control is not available for your account.')
-            },
-            room_full: {
-                tone: 'warning',
-                message: (0, widgetControllerText_js_1.localized)('playcanvasCanvas.realtime.roomFullDescription', 'Realtime room is full. Try again later.')
-            },
-            version_mismatch: {
-                tone: 'warning',
-                message: (0, widgetControllerText_js_1.localized)('playcanvasCanvas.realtime.versionMismatchDescription', 'Realtime version mismatch. Reload the application.')
-            },
-            unavailable: {
-                tone: 'warning',
-                message: (0, widgetControllerText_js_1.localized)('playcanvasCanvas.realtime.unavailableDescription', 'Realtime control is unavailable for this application.')
-            },
-            reconnecting: {
-                tone: 'info',
-                message: (0, widgetControllerText_js_1.localized)('playcanvasCanvas.realtime.reconnectingDescription', 'Realtime control is reconnecting.')
-            },
-            restored: {
-                tone: 'success',
-                message: (0, widgetControllerText_js_1.localized)('playcanvasCanvas.realtime.restoredDescription', 'Realtime control was restored.')
-            },
-            failed_reconnect: {
-                tone: 'warning',
-                message: (0, widgetControllerText_js_1.localized)('playcanvasCanvas.realtime.failedReconnectDescription', 'Realtime control could not reconnect.')
-            },
-            disconnected: {
-                tone: 'warning',
-                message: (0, widgetControllerText_js_1.localized)('playcanvasCanvas.realtime.disconnectedDescription', 'Realtime control is not connected.')
-            }
-        };
-        const realtimeAlert = isVisualShowcase ? null : realtimeAlerts[realtimeStatus] ?? null;
-        if (realtimeAlert)
-            alerts.push({ id: 'realtime-status', ...realtimeAlert, dismissible: false });
-        if (miningAlert) {
-            const message = miningAlert.code
-                ? (0, widgetControllerText_js_1.localized)(`runtime.economyErrors.${miningAlert.code}`, miningAlert.fallback)
-                : (0, widgetControllerText_js_1.localized)('runtime.economyErrors.generic', 'The request could not be completed.');
-            alerts.push({
-                id: 'mining-error',
-                tone: 'error',
-                message,
-                dismissible: true,
-                ...(miningAlert.code === 'ECONOMY_CAPACITY_EXCEEDED'
-                    ? { action: { id: 'open-economy', label: (0, widgetControllerText_js_1.localized)('playcanvasCanvas.mining.sellOre', 'Sell ore') } }
-                    : {})
-            });
-        }
-        return alerts;
-    };
     let snapshot;
-    const buildSnapshot = () => ({
-        status: isVisualShowcase
-            ? {
-                id: 'static',
-                message: (0, widgetControllerText_js_1.localized)('playcanvasCanvas.visualLab.staticMode', 'Static visual lab'),
-                tone: 'default',
-                testId: 'playcanvas-runtime-mode-status'
+    const buildSnapshot = () => {
+        const movementEnabled = isVisualShowcase ? false : isControlAvailable();
+        let canOpenGateTravelForSnapshot = false;
+        if (options.runtimeAccessMode === 'member' && !isVisualShowcase) {
+            canOpenGateTravelForSnapshot = canOpenGateTravel();
+        }
+        let controlActions = null;
+        let miningAction = null;
+        if (options.runtimeAccessMode === 'member' && !isVisualShowcase) {
+            if (options.canControlScene) {
+                const acquireLabel = (0, widgetControlLease_js_1.controlLeaseText)('playcanvasCanvas.control.acquire', 'Take ship control', 'Взять управление кораблём');
+                const canAcquire = controlLeaseManager.canAcquire();
+                const shouldShowRelease = controlLeaseManager.hasUnexpiredLease() || controlLeaseManager.isReleaseRequested();
+                let release = null;
+                if (shouldShowRelease) {
+                    const releaseLabel = (0, widgetControlLease_js_1.controlLeaseText)('playcanvasCanvas.control.release', 'Release ship control', 'Освободить управление кораблём');
+                    release = {
+                        label: releaseLabel,
+                        disabled: controlLeaseManager.isReleaseRequested() || !controlLeaseManager.hasUnexpiredLease()
+                    };
+                }
+                controlActions = { canAcquire, acquireLabel, release };
             }
-            : {
-                id: realtimeStatus,
-                message: widgetControllerText_js_1.STATUS_TEXT[realtimeStatus],
-                tone: realtimeStatus === 'unauthorized' || realtimeStatus === 'disconnected' || realtimeStatus === 'failed_reconnect'
-                    ? 'error'
-                    : realtimeStatus === 'restored'
-                        ? 'success'
-                        : realtimeStatus === 'connecting' || realtimeStatus === 'reconnecting'
-                            ? 'info'
-                            : realtimeStatus === 'unavailable' || realtimeStatus === 'room_full' || realtimeStatus === 'version_mismatch'
-                                ? 'warning'
-                                : 'default',
-                testId: 'playcanvas-realtime-status'
-            },
-        participants: participantSummary,
-        ...(!isVisualShowcase ? { participantLabel: (0, widgetControllerText_js_1.localized)('playcanvasCanvas.participantsLabel', 'Ships') } : {}),
-        showViewOnly: !isVisualShowcase &&
-            (realtimeStatus === 'connected' || realtimeStatus === 'restored') &&
-            (!options.canControlScene || !localShipAssigned),
-        actions: resolveActions(),
-        hud: { visible: options.runtimeAccessMode === 'member' && !isVisualShowcase, items: resolveHudItems() },
-        panels: resolvePanels(),
-        dialogs: resolveDialogs(),
-        alerts: resolveAlerts()
-    });
+            const label = resolveMiningActionLabel();
+            miningAction = {
+                label,
+                disabled: !movementEnabled || !targetCode || Date.now() < cooldownUntil || miningPending
+            };
+        }
+        let hud = null;
+        if (options.runtimeAccessMode === 'member' && !isVisualShowcase) {
+            const capacityKg = economySummary?.capacity.maxKg ?? null;
+            const cargoUsedKg = cargoUsedOverride ?? economySummary?.capacity.usedKg ?? null;
+            const target = miningState?.asteroids.find((asteroid) => asteroid.code === (targetState?.code ?? targetCode));
+            const controlLease = options.canControlScene
+                ? {
+                    message: controlLeaseManager.getStatusMessage({ realtimeStatus, localShipAssigned }),
+                    hasError: controlLeaseManager.hasError()
+                }
+                : null;
+            hud = {
+                capacityKg,
+                cargoUsedKg,
+                controlLease,
+                targetName: target?.name ?? null,
+                targetState
+            };
+        }
+        if (options.runtimeAccessMode !== 'member' || isVisualShowcase) {
+            canOpenGateTravelForSnapshot = canOpenGateTravel();
+        }
+        const gateTravelPanel = canOpenGateTravelForSnapshot && gateTravelManager ? gateTravelManager.getPanel() : null;
+        const productionPanels = options.runtimeAccessMode === 'member' && !isVisualShowcase && productionManager ? productionManager.getPanels() : [];
+        const canBuildMemberDialogs = options.runtimeAccessMode === 'member' && !isVisualShowcase;
+        const gateTravelDialog = canBuildMemberDialogs && canOpenGateTravelForSnapshot && gateTravelManager ? gateTravelManager.getDialog() : null;
+        const productionDialog = canBuildMemberDialogs && productionManager ? productionManager.getDialog() : null;
+        const missionDialog = canBuildMemberDialogs && missionManager ? missionManager.getDialog() : null;
+        const context = {
+            runtimeAccessMode: options.runtimeAccessMode,
+            isVisualShowcase,
+            canControlScene: options.canControlScene,
+            canRequestEconomy: canBuildMemberDialogs && Boolean(options.hostCapabilities.data && options.applicationId),
+            realtimeStatus,
+            participantSummary,
+            localShipAssigned,
+            movementEnabled,
+            miningAction,
+            controlActions,
+            hud,
+            visualLabScene: options.visualLabScene ?? null,
+            selectedVariant,
+            canOpenGateTravel: canOpenGateTravelForSnapshot,
+            gateTravelPanel,
+            productionPanels,
+            gateTravelDialog,
+            productionDialog,
+            economySummary,
+            economySummaryError,
+            buyQuantity,
+            sellQuantity,
+            tradePending,
+            tradeFeedback,
+            miningAlert
+        };
+        const viewModel = (0, widgetControllerModel_js_1.buildMmoommWidgetViewModel)(context);
+        return missionDialog ? { ...viewModel, dialogs: [...(viewModel.dialogs ?? []), missionDialog] } : viewModel;
+    };
     const publish = () => {
         if (disposed)
             return;
         snapshot = buildSnapshot();
         for (const listener of subscribers)
             listener();
+    };
+    const publishRuntimeEvent = (event) => {
+        if (disposed)
+            return;
+        for (const listener of runtimeEventSubscribers) {
+            try {
+                listener(event);
+            }
+            catch {
+                // UI listeners cannot interrupt authoritative runtime event delivery.
+            }
+        }
     };
     const controller = {
         getSnapshot: () => snapshot,
@@ -478,8 +178,16 @@ const createMmoommWidgetController = (options) => {
         dispatch: (input) => handleInput(input),
         start: () => startDataRefresh(),
         dispose: () => dispose(),
+        getControlCredential: () => controlLeaseManager.getControlCredential(),
         setRealtimeStatus: (status) => {
+            const previousStatus = realtimeStatus;
             realtimeStatus = status;
+            if (status === 'unauthorized')
+                controlLeaseManager.release();
+            if (status === 'restored' ||
+                (status === 'connected' && ['reconnecting', 'disconnected', 'failed_reconnect'].includes(previousStatus))) {
+                void productionManager?.load(true);
+            }
             publish();
         },
         setParticipants: (summary) => {
@@ -488,8 +196,19 @@ const createMmoommWidgetController = (options) => {
         },
         setLocalShipAssigned: (assigned) => {
             localShipAssigned = assigned;
+            if (!assigned)
+                controlLeaseManager.release();
             publish();
-        }
+        },
+        subscribeMmoommRuntimeEvent: (type, listener) => {
+            const handler = (event) => {
+                if (event.type === type)
+                    listener(event.payload);
+            };
+            runtimeEventSubscribers.add(handler);
+            return () => runtimeEventSubscribers.delete(handler);
+        },
+        publishMmoommRuntimeEvent: (event) => publishRuntimeEvent(event)
     };
     const setMiningTarget = (code, nextHoverCode = hoverCode) => {
         targetCode = code;
@@ -502,6 +221,25 @@ const createMmoommWidgetController = (options) => {
     const activate = (actionId) => {
         if (actionId === 'open-economy')
             return;
+        if (actionId === 'open-gate-travel') {
+            if (canOpenGateTravel())
+                gateTravelManager?.open();
+            return;
+        }
+        if (gateTravelManager?.activate(actionId))
+            return;
+        if (productionManager?.activate(actionId))
+            return;
+        if (missionManager?.activate(actionId))
+            return;
+        if (actionId === 'acquire-control') {
+            controlLeaseManager.acquire();
+            return;
+        }
+        if (actionId === 'release-control') {
+            controlLeaseManager.release();
+            return;
+        }
         if (actionId === 'economy-retry') {
             economySummaryError = null;
             publish();
@@ -548,11 +286,19 @@ const createMmoommWidgetController = (options) => {
             return;
         }
         if (input.type === 'select') {
-            if (input.panelId !== 'visual-variants' || !options.visualLabScene?.variants?.some((variant) => variant.slug === input.value))
+            if (input.panelId === 'gate-destinations') {
+                gateTravelManager?.select(input.value);
                 return;
-            selectedVariant = input.value;
-            options.focusVariant?.(input.value);
-            publish();
+            }
+            if (input.panelId.startsWith('production-')) {
+                productionManager?.select(input.panelId, input.value);
+                return;
+            }
+            if (input.panelId === 'visual-variants' && options.visualLabScene?.variants?.some((variant) => variant.slug === input.value)) {
+                selectedVariant = input.value;
+                options.focusVariant?.(input.value);
+                publish();
+            }
             return;
         }
         if (input.type === 'change-field') {
@@ -560,6 +306,10 @@ const createMmoommWidgetController = (options) => {
                 sellQuantity = input.value;
             else if (input.fieldId === 'buy-quantity')
                 buyQuantity = input.value;
+            else if (input.fieldId.startsWith('production-batches:')) {
+                productionManager?.setBatchCount(input.fieldId.slice('production-batches:'.length), input.value);
+                return;
+            }
             else
                 return;
             publish();
@@ -616,18 +366,90 @@ const createMmoommWidgetController = (options) => {
         if (picked && !picked.objectId)
             options.moveToTarget(picked.point);
     };
-    const requestData = async (path, method, body, idempotencyKey, signal) => {
+    const requestData = async (path, method, body, idempotencyKey, signal, queryParameters) => {
         const data = options.hostCapabilities.data;
         if (options.runtimeAccessMode !== 'member' || !data || !options.applicationId)
             throw new Error('Runtime data is unavailable.');
+        const query = {
+            ...(options.currentWorkspaceId?.trim() ? { workspaceId: options.currentWorkspaceId.trim() } : {}),
+            ...queryParameters
+        };
         return data.request({
             method,
             path,
-            ...(options.currentWorkspaceId?.trim() ? { query: { workspaceId: options.currentWorkspaceId.trim() } } : {}),
+            ...(Object.keys(query).length > 0 ? { query } : {}),
             ...(body !== undefined ? { body } : {}),
             ...(idempotencyKey ? { idempotencyKey } : {})
         }, signal);
     };
+    const controlLeaseManager = (0, widgetControlLease_js_1.createWidgetControlLeaseManager)({
+        ...(options.widgetId === undefined ? {} : { widgetId: options.widgetId }),
+        canAcquireFromContext: () => options.runtimeAccessMode === 'member' &&
+            Boolean(options.applicationId && options.widgetId && options.hostCapabilities.data) &&
+            isControlSessionAvailable(),
+        isControlSessionAvailable,
+        isDisposed: () => disposed,
+        createUuidV7: () => options.hostCapabilities.createUuidV7(),
+        requestCommand: (request, widgetId) => requestData('/mmoomm/commands', 'POST', request, request.operationId, undefined, { widgetId }),
+        publish
+    });
+    if (canOpenGateTravel()) {
+        gateTravelManager = (0, gateTravel_js_1.createMmoommGateTravelManager)({
+            canTravel: () => canOpenGateTravel() && isControlSessionAvailable(),
+            createUuidV7: () => options.hostCapabilities.createUuidV7(),
+            requestCatalog: (collectionCodename, signal) => requestData('/datasources/records/union', 'POST', {
+                datasource: {
+                    kind: 'records.union',
+                    targets: [{ objectCollectionCodename: collectionCodename }],
+                    projectedFields: collectionCodename === 'FlightGate'
+                        ? ['Code', 'NameEn', 'NameRu', 'RouteCode', 'WorldId', 'DestinationWorldId']
+                        : ['Code', 'NameEn', 'NameRu']
+                },
+                limit: 1000,
+                offset: 0
+            }, undefined, signal),
+            requestCommand: (command) => requestData('/mmoomm/commands', 'POST', command, command.operationId, undefined, { widgetId: options.widgetId }),
+            publish
+        });
+    }
+    productionManager = (0, productionWidgetController_js_1.createMmoommProductionManager)({
+        canUseHost: canUseProductionHost,
+        createUuidV7: () => options.hostCapabilities.createUuidV7(),
+        requestCatalog: (collection, signal) => requestData('/datasources/records/union', 'POST', {
+            datasource: {
+                kind: 'records.union',
+                targets: [{ objectCollectionCodename: collection }],
+                projectedFields: collection === 'ProductionFacility'
+                    ? ['OwnerUserId', 'WorldId']
+                    : collection === 'ProductionState'
+                        ? ['OwnerUserId', 'FacilityId', 'WorldId', 'Revision', 'StateJson']
+                        : ['Code', 'NameEn', 'NameRu']
+            },
+            limit: 1000,
+            offset: 0
+        }, undefined, signal),
+        requestCommand: (command) => requestData('/mmoomm/commands', 'POST', command, command.operationId, undefined, { widgetId: options.widgetId }),
+        publish
+    });
+    missionManager = (0, missionWidgetController_js_1.createMmoommMissionManager)({
+        canUseHost: canUseMissionHost,
+        createUuidV7: () => options.hostCapabilities.createUuidV7(),
+        requestCommand: (command) => requestData('/mmoomm/commands', 'POST', command, command.operationId, undefined, { widgetId: options.widgetId }),
+        publish
+    });
+    const unsubTargetState = options.mining?.onTargetStateChange((state) => {
+        if (!state) {
+            targetState = null;
+        }
+        else {
+            targetState = {
+                code: state.code,
+                distanceMeters: state.distanceMeters,
+                inRange: state.inRange
+            };
+        }
+        publish();
+    });
     const applyMiningState = (next) => {
         miningState = next;
         options.mining?.updateFromState(next.asteroids, next.constants.miningRadiusMeters);
@@ -720,6 +542,8 @@ const createMmoommWidgetController = (options) => {
                     capacity: { ...economySummary.capacity, usedKg }
                 };
             }
+            if (miningAlert?.code === 'ECONOMY_CAPACITY_EXCEEDED' && usedKg < summary.capacity.maxKg)
+                miningAlert = null;
             cargoUsedOverride = usedKg;
             tradeFeedback = {
                 tone: 'success',
@@ -756,12 +580,20 @@ const createMmoommWidgetController = (options) => {
         started = true;
         void refreshMiningState();
         void refreshEconomySummary();
+        void productionManager?.load();
+        void missionManager?.load();
         if (typeof document !== 'undefined') {
             document.addEventListener('visibilitychange', handleVisibilityChange);
         }
     };
     const handleVisibilityChange = () => {
-        if (typeof document === 'undefined' || document.visibilityState === 'hidden' || disposed || !started)
+        if (typeof document === 'undefined')
+            return;
+        if (document.visibilityState === 'hidden') {
+            controlLeaseManager.release();
+            return;
+        }
+        if (disposed || !started)
             return;
         if (miningTimer)
             clearTimeout(miningTimer);
@@ -769,6 +601,8 @@ const createMmoommWidgetController = (options) => {
             clearTimeout(summaryTimer);
         void refreshMiningState();
         void refreshEconomySummary();
+        void productionManager?.load(true);
+        void missionManager?.load(true);
     };
     const fireMining = async () => {
         if (disposed ||
@@ -838,12 +672,18 @@ const createMmoommWidgetController = (options) => {
         void Promise.resolve()
             .then(() => options.hostCapabilities.data?.invalidateQueryFamily(widgetControllerText_js_1.queryKeyPrefix))
             .catch(() => undefined);
+        void missionManager?.load(true);
         publish();
     };
     const dispose = () => {
         if (disposed)
             return;
+        controlLeaseManager.release();
+        gateTravelManager?.dispose();
+        productionManager?.dispose();
+        missionManager?.dispose();
         disposed = true;
+        controlLeaseManager.clearTimers();
         if (miningTimer)
             clearTimeout(miningTimer);
         if (summaryTimer)
@@ -858,6 +698,7 @@ const createMmoommWidgetController = (options) => {
             document.removeEventListener('visibilitychange', handleVisibilityChange);
         unsubTargetState?.();
         subscribers.clear();
+        runtimeEventSubscribers.clear();
     };
     // Bind handlers after their declarations so the controller always observes
     // the same immutable snapshot reference until the product publishes a change.

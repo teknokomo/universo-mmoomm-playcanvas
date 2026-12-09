@@ -1,0 +1,77 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createMmoommExplorationPanel, type MmoommExplorationClient } from '../explorationPanel.js'
+
+const operationIds = [
+  '018f0000-0000-7000-8000-000000000001',
+  '018f0000-0000-7000-8000-000000000002',
+  '018f0000-0000-7000-8000-000000000003'
+]
+
+const flushUi = async (): Promise<void> => {
+  await new Promise<void>((resolve) => window.setTimeout(resolve, 0))
+}
+
+describe('MMOOMM exploration panel', () => {
+  afterEach(() => {
+    document.body.replaceChildren()
+  })
+
+  it('reuses the scan operation ID after an uncertain failure and renders only localized journal data', async () => {
+    const scan = vi
+      .fn<MmoommExplorationClient['scan']>()
+      .mockRejectedValueOnce(new Error('network unavailable'))
+      .mockResolvedValueOnce({
+        status: 'discovered',
+        name: { en: 'Silent Relay', ru: 'Тихий ретранслятор' },
+        rewardExperience: 12
+      })
+    const loadJournal = vi.fn<MmoommExplorationClient['loadJournal']>().mockResolvedValue([])
+    const createOperationId = vi
+      .fn<MmoommExplorationClient['createOperationId']>()
+      .mockReturnValueOnce(operationIds[0])
+      .mockReturnValueOnce(operationIds[1])
+      .mockReturnValueOnce(operationIds[2])
+    const client: MmoommExplorationClient = { scan, loadJournal, createOperationId }
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const handle = createMmoommExplorationPanel({ container, client, locale: 'en' })
+
+    await flushUi()
+    const scanButton = container.querySelector<HTMLButtonElement>('.pcui-button')
+    expect(scanButton).not.toBeNull()
+    scanButton?.click()
+    await flushUi()
+
+    scanButton?.click()
+    await flushUi()
+
+    expect(scan).toHaveBeenNthCalledWith(1, operationIds[1])
+    expect(scan).toHaveBeenNthCalledWith(2, operationIds[1])
+    expect(container.textContent).toContain('Silent Relay')
+    expect(container.textContent).toContain('12')
+    expect(container.textContent).not.toContain(operationIds[1])
+    expect(loadJournal).toHaveBeenCalledTimes(2)
+
+    handle.dispose()
+    expect(container.querySelector('[data-mmoomm-exploration]')).toBeNull()
+  })
+
+  it('renders Russian control and empty-journal states', async () => {
+    const client: MmoommExplorationClient = {
+      scan: vi.fn().mockResolvedValue({ status: 'control_required' }),
+      loadJournal: vi.fn().mockResolvedValue([]),
+      createOperationId: vi.fn().mockReturnValue(operationIds[0])
+    }
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const handle = createMmoommExplorationPanel({ container, client, locale: 'ru' })
+
+    await flushUi()
+    expect(container.textContent).toContain('Пока нет записанных находок.')
+    container.querySelector<HTMLButtonElement>('.pcui-button')?.click()
+    await flushUi()
+    expect(container.textContent).toContain('Возьмите управление кораблём перед сканированием.')
+
+    handle.dispose()
+  })
+})

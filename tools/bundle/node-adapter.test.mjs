@@ -64,13 +64,59 @@ test('CJS and ESM product adapter factories expose scene and economy policies', 
   }
 })
 
+test('CJS and ESM public adapters expose the trusted suite archive snapshot boundary', () => {
+  for (const createAdapter of [createEsmAdapter, createCjsAdapter]) {
+    const adapter = createAdapter()
+    assert.equal(typeof adapter.prepareSuiteArchiveMetahubSnapshot, 'function')
+    assert.equal(adapter.prepareSuiteArchiveMetahubSnapshot({ modules: [] }), undefined)
+    assert.throws(
+      () =>
+        adapter.prepareSuiteArchiveMetahubSnapshot({
+          sourceGraph: { namespace: 'metahub.universommoomm' },
+          modules: [{ codename: 'flight-math' }]
+        }),
+      /module inventory/u
+    )
+  }
+})
+
 test('packed CJS and ESM adapters expose immutable pure gate and controller command policies', () => {
   const expectedPolicyFunctions = [
+    'advanceRemoteFactory',
+    'applyMmoommShipFittingPreset',
+    'applyRemoteFactoryOperation',
     'authorizeMmoommControllerWrite',
+    'calculateMmoommPilotSkillEffects',
+    'calculateMmoommShipOperationsCargo',
     'createMmoommControllerLeaseState',
     'createMmoommGateTransferState',
+    'createMmoommLogisticsState',
+    'createMmoommOnboardingState',
+    'createMmoommOrganizationState',
+    'createMmoommPilotSkillsState',
+    'createMmoommProductionState',
+    'createMmoommShipIntegrityState',
+    'createMmoommStructurePlacementState',
+    'createRemoteFactoryState',
+    'parseMmoommLogisticsState',
+    'parseMmoommOnboardingState',
+    'parseMmoommShipIntegrityState',
+    'parseRemoteFactoryConfig',
+    'parseRemoteFactoryState',
+    'saveMmoommShipFittingPreset',
+    'scanMmoommExploration',
+    'transferMmoommShipInventory',
     'transitionMmoommControllerLease',
-    'transitionMmoommGateTransfer'
+    'transitionMmoommGateTransfer',
+    'transitionMmoommLogisticsShipment',
+    'transitionMmoommMissionProgression',
+    'transitionMmoommOnboarding',
+    'transitionMmoommOrganizationState',
+    'transitionMmoommPilotSkills',
+    'transitionMmoommProductionJob',
+    'transitionMmoommShipIntegrity',
+    'transitionMmoommStructurePlacement',
+    'validateMmoommShipFitting'
   ]
 
   for (const createAdapter of [createEsmAdapter, createCjsAdapter]) {
@@ -88,6 +134,22 @@ test('packed CJS and ESM adapters expose immutable pure gate and controller comm
     for (const functionName of expectedPolicyFunctions) {
       assert.equal(typeof commandPolicy[functionName], 'function', `${functionName} must be exposed`)
     }
+
+    const organization = commandPolicy.createMmoommOrganizationState({
+      organizationId: '019f47f2-5c42-7c9a-8f11-000000000101',
+      ownerUserId: '019f47f2-5c42-7c9a-8f11-000000000102',
+      ownerMembershipId: '019f47f2-5c42-7c9a-8f11-000000000103',
+      name: 'Orbital Union',
+      description: '',
+      nowMs: 1_800_000_000_000,
+      storageCapacityUnits: 20,
+      maximumStorageCapacityUnits: 100,
+      maximumMembers: 10,
+      maximumPendingInvitations: 10,
+      invitationLifetimeMs: 7 * 24 * 60 * 60 * 1000
+    })
+    assert.equal(organization.ok, true)
+    assert.equal(organization.snapshot.members[0].role, 'owner')
 
     const reservation = commandPolicy.transitionMmoommGateTransfer(commandPolicy.createMmoommGateTransferState(), {
       type: 'reserve',

@@ -34,8 +34,18 @@ var __importStar = (this && this.__importStar) || (function () {
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.connectMmoommRealtime = void 0;
+const mmoomm_contracts_1 = require("@teknokomo/mmoomm-contracts");
 const movement_js_1 = require("../adapter/movement.js");
 const contract_js_1 = require("./contract.js");
+const MMOOMM_LOGISTICS_SHIPMENT_UPDATED_MESSAGE_TYPE = 'mmoomm_logistics_shipment_updated';
+const readGateTransferHandoff = (value) => {
+    if (value === null || typeof value !== 'object' || Array.isArray(value))
+        return null;
+    const handoff = value;
+    if (!mmoomm_contracts_1.mmoommGateTravelUuidV7Schema.safeParse(handoff.transferId).success)
+        return null;
+    return { transferId: handoff.transferId };
+};
 const connectMmoommRealtime = (options) => {
     const { applicationId, apiBaseUrl, runtimeAccessMode, widgetId, currentWorkspaceId, objectCollectionId, moduleCodename, canvas, canControlScene, controlledObjectId, entities, isDisposed, resolveFlightControl, resolveRemoteShips, localShipIdRef, intentSeqRef, predictionQueueRef, authoritativeUpdateCountRef, onRealtimeStatus, onParticipantSummary, onLocalShipAssigned } = options;
     let disposed = false;
@@ -57,6 +67,8 @@ const connectMmoommRealtime = (options) => {
         if (leaving)
             void leaving.catch(() => undefined);
     };
+    const handoffLeavingRooms = new WeakSet();
+    let handoffInFlight = false;
     const readShipEntries = (state) => {
         const ships = state?.ships;
         if (!ships) {
@@ -148,27 +160,27 @@ const connectMmoommRealtime = (options) => {
         }
         return isReconnect ? 'failed_reconnect' : 'disconnected';
     };
-    const connectRealtime = async () => {
+    const connectRealtime = async (handoff) => {
         if (isInactive()) {
             settleReady();
-            return;
+            return false;
         }
         if (!applicationId) {
             updateRealtimeStatus('unavailable');
             settleReady();
-            return;
+            return false;
         }
-        updateRealtimeStatus('connecting');
+        updateRealtimeStatus(handoff ? 'reconnecting' : 'connecting');
         try {
             const csrfToken = await resolveCsrfToken(apiBaseUrl);
             if (isInactive()) {
                 settleReady();
-                return;
+                return false;
             }
             const { Client } = await Promise.resolve().then(() => __importStar(require('@colyseus/sdk')));
             if (isInactive()) {
                 settleReady();
-                return;
+                return false;
             }
             const client = new Client(resolveRealtimeEndpoint(apiBaseUrl), {
                 headers: { 'X-CSRF-Token': csrfToken }
@@ -184,7 +196,22 @@ const connectMmoommRealtime = (options) => {
             if (isInactive()) {
                 await joinedRoom.leave(true);
                 settleReady();
-                return;
+                return false;
+            }
+            if (handoff) {
+                try {
+                    handoff.sourceRoom.send('gate_transfer_handoff_ack', { transferId: handoff.transferId });
+                }
+                catch {
+                    // The destination room is authoritative; a lost acknowledgement can be retried by the source outbox.
+                }
+                handoffLeavingRooms.add(handoff.sourceRoom);
+                try {
+                    await handoff.sourceRoom.leave(true);
+                }
+                catch {
+                    // Continue with the newly authenticated room even if the old socket did not close cleanly.
+                }
             }
             joinedRoom.reconnection.enabled = true;
             joinedRoom.reconnection.minUptime = 0;
@@ -303,6 +330,41 @@ const connectMmoommRealtime = (options) => {
                     }
                 }
             });
+            joinedRoom.onMessage?.('gate_transfer_handoff', (payload) => {
+                const nextHandoff = readGateTransferHandoff(payload);
+                if (!nextHandoff || handoffInFlight || isInactive())
+                    return;
+                handoffInFlight = true;
+                updateRealtimeStatus('reconnecting');
+                clearRealtimeTimers();
+                intentSeqRef.current = 0;
+                predictionQueueRef.current = [];
+                resolveFlightControl()?.clearAuthoritativeState();
+                resolveFlightControl()?.setPendingPredictionCount(0);
+                onLocalShipAssigned?.(false);
+                void reconnectAfterGateTransferHandoff(joinedRoom, nextHandoff.transferId).finally(() => {
+                    handoffInFlight = false;
+                });
+            });
+            joinedRoom.onMessage?.(mmoomm_contracts_1.MMOOMM_STRUCTURE_PLACEMENT_UPDATED_MESSAGE_TYPE, (payload) => {
+                if (isInactive() || room !== joinedRoom)
+                    return;
+                const parsed = mmoomm_contracts_1.mmoommStructurePlacementUpdatedMessageSchema.safeParse(payload);
+                if (parsed.success)
+                    options.onStructurePlacementUpdated?.(parsed.data);
+            });
+            joinedRoom.onMessage?.(mmoomm_contracts_1.MMOOMM_SHIP_INTEGRITY_UPDATED_MESSAGE_TYPE, (payload) => {
+                if (isInactive() || room !== joinedRoom)
+                    return;
+                const parsed = mmoomm_contracts_1.mmoommShipIntegrityUpdatedMessageSchema.safeParse(payload);
+                if (parsed.success)
+                    options.onShipIntegrityUpdated?.(parsed.data);
+            });
+            joinedRoom.onMessage?.(MMOOMM_LOGISTICS_SHIPMENT_UPDATED_MESSAGE_TYPE, () => {
+                if (isInactive() || room !== joinedRoom)
+                    return;
+                options.onLogisticsShipmentUpdated?.();
+            });
             joinedRoom.send('identify_local_ship', {});
             updateRealtimeStatus('connected');
             updateAuthoritativeState(joinedRoom.state);
@@ -333,6 +395,10 @@ const connectMmoommRealtime = (options) => {
                 if (isInactive()) {
                     return;
                 }
+                if (handoffLeavingRooms.has(joinedRoom)) {
+                    handoffLeavingRooms.delete(joinedRoom);
+                    return;
+                }
                 room = null;
                 clearRealtimeTimers();
                 updateRealtimeStatus(code === 4421
@@ -344,17 +410,30 @@ const connectMmoommRealtime = (options) => {
                             : 'disconnected');
             });
             settleReady();
+            return true;
         }
         catch (cause) {
-            room = null;
+            if (!handoff || room !== handoff.sourceRoom)
+                room = null;
             if (isInactive()) {
                 settleReady();
-                return;
+                return false;
             }
             resolveFlightControl()?.clearAuthoritativeState();
             onLocalShipAssigned?.(false);
-            updateRealtimeStatus(resolveRealtimeFailureStatus(cause, false));
+            updateRealtimeStatus(resolveRealtimeFailureStatus(cause, handoff !== undefined));
             settleReady();
+            return false;
+        }
+    };
+    const reconnectAfterGateTransferHandoff = async (sourceRoom, transferId) => {
+        for (let attempt = 0; attempt < 10; attempt += 1) {
+            if (isInactive() || (await connectRealtime({ sourceRoom, transferId })))
+                return;
+            if (attempt === 9)
+                return;
+            const delayMs = Math.min(250 * 2 ** attempt, 2000);
+            await new Promise((resolve) => window.setTimeout(resolve, delayMs));
         }
     };
     void connectRealtime();

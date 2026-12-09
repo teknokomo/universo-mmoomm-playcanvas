@@ -150,7 +150,7 @@ const createInput = () => {
         packageName: '@universo-react/playcanvas-editor-frontend',
         version: '0.1.0',
         target: null,
-        upstreamVersion: 'v2.30.4-vendor'
+        upstreamVersion: '2.30.4'
       }
     ],
     projects: [{ codename: 'mmoomm_authoring', name, manifestFile, defaultSceneCodename: 'main-scene' }],
@@ -177,6 +177,7 @@ const createInput = () => {
     movementCommands: {},
     simulationConstants: {},
     welcomePage: {},
+    domainData: { objects: [], rows: [] },
     economy: {
       operationBehavior: { objectCodename: 'Operation', moduleCodename: 'mmoomm-economy-posting-module' },
       enumerations: [],
@@ -214,7 +215,7 @@ describe('MMOOMM generator plan', () => {
           packageName: '@universo-react/playcanvas-editor-frontend',
           version: '0.1.0',
           target: null,
-          upstreamVersion: 'v2.30.4-vendor'
+          upstreamVersion: '2.30.4'
         }
       ]
     })
@@ -234,13 +235,267 @@ describe('MMOOMM generator plan', () => {
       type: 'box'
     })
     expect(bindScene.bindings.map((binding) => binding.scriptName)).toEqual(['flightControl', 'remoteShips', 'followCamera'])
-    expect(bindScene.bindings.map((binding) => binding.sortOrder)).toEqual([0, 1, 2])
+    expect(bindScene.bindings.map((binding) => binding.sortOrder)).toEqual([0, 1, 0])
     expect(bindScene.bindings.every((binding) => binding.enabled)).toBe(true)
     expect(bindScene.bindings[0]?.attributeValues).toEqual({
       controlledEntityId: 'mmoomm-ship',
       shipHalfExtents: { x: 6, y: 2, z: 2 }
     })
     expect(canonicalScene.entities[1]?.components).toHaveProperty('script.order', ['flightControl', 'remoteShips'])
+  })
+
+  it('generates strict domain Object and seed-row steps before publication', () => {
+    const input = createInput()
+    const domainData = {
+      objects: [
+        {
+          codename: 'GameWorld',
+          name: { en: 'Game World', ru: 'Игровой мир' },
+          components: [
+            { codename: 'Code', dataType: 'STRING' as const, required: true },
+            { codename: 'ObservedAtMs', dataType: 'NUMBER' as const, precision: 15 }
+          ]
+        }
+      ],
+      rows: [{ objectCodename: 'GameWorld', key: 'sol', data: { Code: 'SOL' } }]
+    }
+    const plan = buildMmoommGeneratorPlan({ ...input, definition: { ...input.definition, domainData } })
+    const objectIndex = plan.steps.findIndex((step) => step.type === 'createDomainObjects')
+    const rowsIndex = plan.steps.findIndex((step) => step.type === 'seedDomainRows')
+    const publishIndex = plan.steps.findIndex((step) => step.type === 'publishProjects')
+
+    expect(plan.steps[objectIndex]?.params).toEqual({ objects: domainData.objects })
+    expect(plan.steps[rowsIndex]?.params).toEqual({ rows: domainData.rows })
+    expect(objectIndex).toBeGreaterThan(plan.steps.findIndex((step) => step.type === 'createObjectCollections'))
+    expect(rowsIndex).toBeGreaterThan(objectIndex)
+    expect(rowsIndex).toBeLessThan(publishIndex)
+
+    const invalidPrecision = {
+      ...domainData,
+      objects: [{ ...domainData.objects[0]!, components: [{ codename: 'ObservedAtMs', dataType: 'NUMBER' as const, precision: 16 }] }]
+    }
+    expect(() => buildMmoommGeneratorPlan({ ...input, definition: { ...input.definition, domainData: invalidPrecision } })).toThrow()
+
+    const incompatibleScale = {
+      ...domainData,
+      objects: [
+        { ...domainData.objects[0]!, components: [{ codename: 'ObservedAtMs', dataType: 'NUMBER' as const, precision: 2, scale: 2 }] }
+      ]
+    }
+    expect(() => buildMmoommGeneratorPlan({ ...input, definition: { ...input.definition, domainData: incompatibleScale } })).toThrow(
+      /Scale must be lower than precision/u
+    )
+  })
+
+  it('rejects duplicate Object codenames and seed rows that do not match their schema', () => {
+    const input = createInput()
+    const domainData = {
+      objects: [
+        {
+          codename: 'GameWorld',
+          name: { en: 'Game World', ru: 'Игровой мир' },
+          components: [{ codename: 'Code', dataType: 'STRING' as const, required: true }]
+        }
+      ],
+      rows: [{ objectCodename: 'GameWorld', key: 'sol', data: { Code: 'SOL' } }]
+    }
+    const duplicateObjectDefinition = {
+      ...input.definition,
+      objectCollections: [{ codename: 'GameWorld', name: { en: 'Space', ru: 'Космос' } }],
+      domainData
+    }
+    expect(() => buildMmoommGeneratorPlan({ ...input, definition: duplicateObjectDefinition })).toThrow(/already declared/u)
+
+    const invalidRows = { ...domainData, rows: [{ objectCodename: 'GameWorld', key: 'sol', data: {} }] }
+    expect(() => buildMmoommGeneratorPlan({ ...input, definition: { ...input.definition, domainData: invalidRows } })).toThrow(
+      /Required Object components/u
+    )
+  })
+
+  it('requires generic domain steps without increasing the schema version', () => {
+    const input = createInput()
+    const currentPlan = buildMmoommGeneratorPlan(input)
+    expect(currentPlan.schemaVersion).toBe(1)
+    expect(currentPlan.steps.find((step) => step.type === 'createDomainObjects')?.params).toEqual({ objects: [] })
+    expect(currentPlan.steps.find((step) => step.type === 'seedDomainRows')?.params).toEqual({ rows: [] })
+
+    const planWithoutDomainSteps = currentPlan.steps
+      .filter((step) => step.type !== 'createDomainObjects' && step.type !== 'seedDomainRows')
+      .map((step, index, steps) => ({
+        id: step.id,
+        type: step.type,
+        ...(index === 0 ? {} : { dependsOn: [steps[index - 1]!.type] }),
+        params: step.params
+      }))
+
+    expect(() => validateMmoommGeneratorPlan({ ...currentPlan, steps: planWithoutDomainSteps })).toThrow(/canonical order/u)
+  })
+
+  it('validates generic domain row scalar types, declared refs and earlier row order in plans', () => {
+    const input = createInput()
+    const domainData = {
+      objects: [
+        {
+          codename: 'GameWorld',
+          name: { en: 'Game World', ru: 'Игровой мир' },
+          components: [
+            { codename: 'Code', dataType: 'STRING' as const, required: true },
+            { codename: 'IsDefault', dataType: 'BOOLEAN' as const, required: true }
+          ]
+        },
+        {
+          codename: 'FlightGate',
+          name: { en: 'Flight Gate', ru: 'Прыжковые врата' },
+          components: [
+            {
+              codename: 'WorldId',
+              dataType: 'REF' as const,
+              required: true,
+              ref: { kind: 'object' as const, codename: 'GameWorld' }
+            }
+          ]
+        }
+      ],
+      rows: [
+        { objectCodename: 'GameWorld', key: 'sol', data: { Code: 'SOL', IsDefault: true } },
+        {
+          objectCodename: 'FlightGate',
+          key: 'sol-gate',
+          data: { WorldId: { $objectRef: { objectCodename: 'GameWorld', key: 'sol' } } }
+        }
+      ]
+    }
+
+    const plan = buildMmoommGeneratorPlan({ ...input, definition: { ...input.definition, domainData } })
+    expect(validateMmoommGeneratorPlan(plan).steps).toHaveLength(MMOOMM_GENERATOR_STEP_TYPES.length)
+
+    const invalidScalar = {
+      ...domainData,
+      rows: [{ ...domainData.rows[0]!, data: { Code: 42, IsDefault: true } }, domainData.rows[1]!]
+    }
+    expect(() => buildMmoommGeneratorPlan({ ...input, definition: { ...input.definition, domainData: invalidScalar } })).toThrow(
+      /Seed value does not match/u
+    )
+
+    const invalidReference = {
+      ...domainData,
+      rows: [
+        domainData.rows[0]!,
+        {
+          ...domainData.rows[1]!,
+          data: { WorldId: { $objectRef: { objectCodename: 'FlightGate', key: 'sol-gate' } } }
+        }
+      ]
+    }
+    expect(() => buildMmoommGeneratorPlan({ ...input, definition: { ...input.definition, domainData: invalidReference } })).toThrow(
+      /Seed value does not match/u
+    )
+
+    const futureReferenceData = { ...domainData, rows: [...domainData.rows].reverse() }
+    expect(() => buildMmoommGeneratorPlan({ ...input, definition: { ...input.definition, domainData: futureReferenceData } })).toThrow(
+      /earlier seed row/u
+    )
+
+    const tamperedPlan = {
+      ...plan,
+      steps: plan.steps.map((step) => (step.type === 'seedDomainRows' ? { ...step, params: { rows: invalidScalar.rows } } : step))
+    }
+    expect(() => validateMmoommGeneratorPlan(tamperedPlan)).toThrow(/Seed value does not match/u)
+  })
+
+  it('enforces seeded number precision and calendar-valid dates', () => {
+    const input = createInput()
+    const domainData = {
+      objects: [
+        {
+          codename: 'NumericProbe',
+          name,
+          components: [
+            { codename: 'PrecisionOnly', dataType: 'NUMBER' as const, precision: 3 },
+            { codename: 'FixedPoint', dataType: 'NUMBER' as const, precision: 5, scale: 2 },
+            { codename: 'ObservedAt', dataType: 'DATE' as const }
+          ]
+        }
+      ],
+      rows: [
+        {
+          objectCodename: 'NumericProbe',
+          key: 'valid',
+          data: { PrecisionOnly: 999, FixedPoint: 999.99, ObservedAt: '2024-02-29T12:00:00Z' }
+        }
+      ]
+    }
+
+    expect(() => buildMmoommGeneratorPlan({ ...input, definition: { ...input.definition, domainData } })).not.toThrow()
+
+    const overPrecision = {
+      ...domainData,
+      rows: [{ ...domainData.rows[0]!, data: { ...domainData.rows[0]!.data, PrecisionOnly: 1000 } }]
+    }
+    expect(() => buildMmoommGeneratorPlan({ ...input, definition: { ...input.definition, domainData: overPrecision } })).toThrow(
+      /declared precision/u
+    )
+
+    const overIntegerCapacity = {
+      ...domainData,
+      rows: [{ ...domainData.rows[0]!, data: { ...domainData.rows[0]!.data, FixedPoint: 1000 } }]
+    }
+    expect(() => buildMmoommGeneratorPlan({ ...input, definition: { ...input.definition, domainData: overIntegerCapacity } })).toThrow(
+      /declared precision/u
+    )
+
+    const impossibleLeapDay = {
+      ...domainData,
+      rows: [{ ...domainData.rows[0]!, data: { ...domainData.rows[0]!.data, ObservedAt: '2023-02-29' } }]
+    }
+    expect(() => buildMmoommGeneratorPlan({ ...input, definition: { ...input.definition, domainData: impossibleLeapDay } })).toThrow(
+      /Seed value does not match/u
+    )
+  })
+
+  it('accepts references to keyed rows seeded by prior steps and rejects missing targets', () => {
+    const input = createInput()
+    const domainData = {
+      objects: [
+        {
+          codename: 'StarterEquipment',
+          name,
+          components: [
+            {
+              codename: 'ItemId',
+              dataType: 'REF' as const,
+              required: true,
+              ref: { kind: 'object' as const, codename: 'CatalogItem' }
+            }
+          ]
+        }
+      ],
+      rows: [
+        {
+          objectCodename: 'StarterEquipment',
+          key: 'starter',
+          data: { ItemId: { $objectRef: { objectCodename: 'CatalogItem', key: 'ore' } } }
+        }
+      ]
+    }
+    const definition = {
+      ...input.definition,
+      economy: {
+        ...input.definition.economy,
+        objects: [{ codename: 'CatalogItem' }],
+        seedRows: [{ objectCodename: 'CatalogItem', key: 'ore', data: { Code: 'ORE' } }]
+      },
+      domainData
+    }
+
+    const plan = buildMmoommGeneratorPlan({ ...input, definition })
+    expect(validateMmoommGeneratorPlan(plan).steps).toHaveLength(MMOOMM_GENERATOR_STEP_TYPES.length)
+
+    const missingEarlierRow = {
+      ...plan,
+      steps: plan.steps.map((step) => (step.type === 'seedEconomyRows' ? { ...step, params: { rows: [] } } : step))
+    }
+    expect(() => validateMmoommGeneratorPlan(missingEarlierRow)).toThrow(/earlier seed row/u)
   })
 
   it('embeds script and module source text with inventory hashes', () => {
@@ -273,6 +528,17 @@ describe('MMOOMM generator plan', () => {
     const plan = buildMmoommGeneratorPlan(input)
     const reordered = { ...plan, steps: [...plan.steps].reverse() }
     expect(() => validateMmoommGeneratorPlan(reordered)).toThrow(/canonical order/u)
+  })
+
+  it('rejects changed source text when its digest metadata and source revision are unchanged', () => {
+    const input = createInput()
+    const source = input.sources[0]!
+    const tamperedSources = input.sources.map((entry) => (entry.file === source.file ? { ...entry, text: `${entry.text} ` } : entry))
+    expect(tamperedSources[0]?.sha256).toBe(source.sha256)
+    expect(input.sourceRevision).toBe(input.sourceBundle.provenance.sourceRevision)
+    expect(() => buildMmoommGeneratorPlan({ ...input, sources: tamperedSources })).toThrow(
+      /Embedded source text does not match the inventory hash/u
+    )
   })
 
   it('resolves root-level project manifests without dropping the manifest basename', () => {

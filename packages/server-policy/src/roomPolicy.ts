@@ -1,5 +1,6 @@
 import {
   mmoommMovementIntentSchema,
+  MMOOMM_CONTROL_LEASE_APPLIED_MESSAGE_TYPE,
   MMOOMM_PRODUCT_ID,
   MMOOMM_PRODUCT_VERSION,
   MMOOMM_PROTOCOL_VERSION,
@@ -8,6 +9,8 @@ import {
 import type { MmoommMovementIntent, MmoommVector3 } from '@teknokomo/mmoomm-contracts/colyseus'
 import { normalizePlayCanvasRuntimeManifestMetadata } from '@teknokomo/mmoomm-contracts/playcanvas'
 import { z } from 'zod'
+import { MAX_MMOOMM_SHIP_INTEGRITY } from './shipIntegrityPolicy'
+import { MAX_MMOOMM_STRUCTURE_COORDINATE_MM, MAX_MMOOMM_STRUCTURE_RADIUS_MM } from './structurePlacementPolicy'
 import {
   createMmoommRoomSimulation,
   type MmoommAabbBox,
@@ -57,14 +60,47 @@ const MAX_QUEUED_INPUTS_PER_SHIP = 32
 const MAX_INPUT_SEQUENCE_WINDOW = 32
 const MAX_SCENE_COORDINATE_ABS = 100000
 const MAX_MESSAGE_TYPE_LENGTH = 64
+const MAX_RECENT_HOST_EVENT_OPERATION_IDS = 1024
+const MAX_GATE_TRANSFER_RECORDS = 1024
+const MMOOMM_GATE_TRANSFER_HANDOFF_MESSAGE_TYPE = 'gate_transfer_handoff'
+const MMOOMM_GATE_TRANSFER_HANDOFF_ACK_MESSAGE_TYPE = 'gate_transfer_handoff_ack'
+const MMOOMM_SHIP_NAVIGATION_TARGET_SET_EVENT_TYPE = 'mmoomm.ship.navigation-target-set.v1'
+const MMOOMM_CONTROLLER_LEASE_CHANGED_EVENT_TYPE = 'mmoomm.controller-lease.changed'
+const MMOOMM_PRODUCTION_JOB_UPDATED_EVENT_TYPE = 'mmoomm.production.job.updated'
+const MMOOMM_PRODUCTION_JOB_UPDATED_MESSAGE_TYPE = 'mmoomm_production_job_updated'
+const MMOOMM_LOGISTICS_SHIPMENT_UPDATED_EVENT_TYPE = 'mmoomm.logistics.shipment.updated'
+const MMOOMM_LOGISTICS_SHIPMENT_UPDATED_MESSAGE_TYPE = 'mmoomm_logistics_shipment_updated'
+const MMOOMM_SHIP_INTEGRITY_UPDATED_EVENT_TYPE = 'mmoomm.ship-integrity.updated'
+const MMOOMM_SHIP_INTEGRITY_UPDATED_MESSAGE_TYPE = 'mmoomm_ship_integrity_updated'
+const MMOOMM_STRUCTURE_PLACEMENT_UPDATED_EVENT_TYPE = 'mmoomm.structure-placement.updated'
+const MMOOMM_STRUCTURE_PLACEMENT_UPDATED_MESSAGE_TYPE = 'mmoomm_structure_placement_updated'
+const HOST_EVENT_ACTOR_ID_SCHEMA = z.string().trim().min(1).max(128)
+const HOST_EVENT_UUID_V7_PATTERN = /^(?:[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$(?![\s\S])/u
+const UUID_V7_SCHEMA = z.string().max(36).regex(HOST_EVENT_UUID_V7_PATTERN)
+const gateTransferHandoffAckSchema = z.object({ transferId: UUID_V7_SCHEMA }).strict()
 
 type RoomState = MmoommRoomState
+type MmoommRoomPolicyWithHostEvents = PlayCanvasRuntimeRoomPolicy & { onHostEvent(event: unknown, trustedActorId?: string): void }
 type RoomRuntime = MmoommRoomSimulationShipRuntime & {
   ownerUserId: string
+  scopeId: string
   displayName: string
   sessions: Set<string>
+  persistentShipStateVersion: number
+  lastNavigationTargetEventTimeMs: number | null
+  controllerFencingToken: number
+  controllerLeaseOperationId: string | null
+  controllerLease: { controllerId: string; fencingToken: number; expiresAtMs: number } | null
+  integrityRevision: number
+  integrity: number
+  maxIntegrity: number
+  disabled: boolean
+  gateTransferId: string | null
+  lastGateTransferId: string | null
+  lastGateTransferVersion: number
 }
 type SessionRecord = { client: PlayCanvasRuntimeRoomClient; userId: string | null; shipId: string | null; canControl: boolean }
+type GateTransferHandoff = { transferId: string }
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 const isVector = (value: unknown): value is MmoommVector3 =>
@@ -127,6 +163,253 @@ const roomOptionsSchema = z
     arrivalRadius: z.number().finite().optional()
   })
   .strip()
+
+const mmoommNavigationTargetSetHostEventSchema = z
+  .object({
+    contractVersion: z.literal(1),
+    operationId: z.string().max(36).regex(HOST_EVENT_UUID_V7_PATTERN),
+    eventType: z.literal(MMOOMM_SHIP_NAVIGATION_TARGET_SET_EVENT_TYPE),
+    aggregateType: z.literal('ship'),
+    aggregateId: UUID_V7_SCHEMA,
+    occurredAt: z.string().max(30).datetime({ offset: false }),
+    payload: z
+      .object({
+        target: z
+          .object({
+            x: z.number().finite().min(-MAX_SCENE_COORDINATE_ABS).max(MAX_SCENE_COORDINATE_ABS),
+            y: z.number().finite().min(-MAX_SCENE_COORDINATE_ABS).max(MAX_SCENE_COORDINATE_ABS),
+            z: z.number().finite().min(-MAX_SCENE_COORDINATE_ABS).max(MAX_SCENE_COORDINATE_ABS)
+          })
+          .strict()
+      })
+      .strict()
+  })
+  .strict()
+
+const mmoommControllerLeaseHostEventSchema = z
+  .object({
+    contractVersion: z.literal(1),
+    operationId: UUID_V7_SCHEMA,
+    eventType: z.literal(MMOOMM_CONTROLLER_LEASE_CHANGED_EVENT_TYPE),
+    aggregateType: z.literal('flight_ship'),
+    aggregateId: UUID_V7_SCHEMA,
+    occurredAt: z.string().max(30).datetime({ offset: false }),
+    payload: z
+      .object({
+        shipId: UUID_V7_SCHEMA,
+        shipStateVersion: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER),
+        controllerId: z.string().trim().min(1).max(128).nullable(),
+        fencingToken: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
+        expiresAtMs: z.number().finite().nonnegative().nullable(),
+        integrityRevision: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
+        integrity: z.number().int().min(0).max(MAX_MMOOMM_SHIP_INTEGRITY),
+        maxIntegrity: z.number().int().min(1).max(MAX_MMOOMM_SHIP_INTEGRITY),
+        disabled: z.boolean(),
+        position: z
+          .object({
+            x: z.number().finite().min(-MAX_SCENE_COORDINATE_ABS).max(MAX_SCENE_COORDINATE_ABS),
+            y: z.number().finite().min(-MAX_SCENE_COORDINATE_ABS).max(MAX_SCENE_COORDINATE_ABS),
+            z: z.number().finite().min(-MAX_SCENE_COORDINATE_ABS).max(MAX_SCENE_COORDINATE_ABS)
+          })
+          .strict()
+      })
+      .strict()
+  })
+  .strict()
+  .refine((event) => event.aggregateId === event.payload.shipId, { message: 'aggregateId must match the persistent ship id' })
+  .refine((event) => (event.payload.controllerId === null) === (event.payload.expiresAtMs === null), {
+    message: 'controller and lease expiration must be present together'
+  })
+  .refine((event) => event.payload.integrity <= event.payload.maxIntegrity, {
+    message: 'integrity must not exceed maxIntegrity'
+  })
+  .refine((event) => event.payload.disabled === (event.payload.integrity === 0), {
+    message: 'disabled must match zero integrity'
+  })
+
+const mmoommGateTransferHostEventSchema = z
+  .object({
+    contractVersion: z.literal(1),
+    operationId: UUID_V7_SCHEMA,
+    eventType: z.enum([
+      'mmoomm.gate-transfer.reserved',
+      'mmoomm.gate-transfer.committed',
+      'mmoomm.gate-transfer.recovering',
+      'mmoomm.gate-transfer.arrived',
+      'mmoomm.gate-transfer.cancelled'
+    ]),
+    aggregateType: z.literal('flight_ship'),
+    aggregateId: UUID_V7_SCHEMA,
+    occurredAt: z.string().max(30).datetime({ offset: false }),
+    payload: z
+      .object({
+        transferId: UUID_V7_SCHEMA,
+        shipId: UUID_V7_SCHEMA,
+        sourceWorldId: UUID_V7_SCHEMA,
+        sourceGateId: UUID_V7_SCHEMA,
+        destinationWorldId: UUID_V7_SCHEMA,
+        destinationGateId: UUID_V7_SCHEMA,
+        shipStateVersion: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER),
+        transferVersion: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER),
+        status: z.enum(['reserved', 'committed', 'recovering', 'arrived', 'cancelled']),
+        shipWorldId: UUID_V7_SCHEMA,
+        positionX: z.number().finite().min(-MAX_SCENE_COORDINATE_ABS).max(MAX_SCENE_COORDINATE_ABS),
+        positionY: z.number().finite().min(-MAX_SCENE_COORDINATE_ABS).max(MAX_SCENE_COORDINATE_ABS),
+        positionZ: z.number().finite().min(-MAX_SCENE_COORDINATE_ABS).max(MAX_SCENE_COORDINATE_ABS),
+        controllerLeaseRevocation: z
+          .object({ fencingToken: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER) })
+          .strict()
+          .optional()
+      })
+      .strict()
+  })
+  .strict()
+  .refine((event) => event.aggregateId === event.payload.shipId, { message: 'aggregateId must match the persistent ship id' })
+  .refine((event) => event.eventType.endsWith(`.${event.payload.status}`), { message: 'event type must match transfer status' })
+  .refine(
+    (event) =>
+      event.payload.shipWorldId === (event.payload.status === 'arrived' ? event.payload.destinationWorldId : event.payload.sourceWorldId),
+    { message: 'ship world must match the gate transfer status' }
+  )
+  .refine((event) => event.payload.sourceWorldId !== event.payload.destinationWorldId, {
+    message: 'gate transfer must cross worlds'
+  })
+  .refine((event) => (event.payload.status === 'arrived') === (event.payload.controllerLeaseRevocation !== undefined), {
+    message: 'arrival must carry a controller lease revocation'
+  })
+
+const mmoommProductionJobUpdatedHostEventSchema = z
+  .object({
+    contractVersion: z.literal(1),
+    operationId: UUID_V7_SCHEMA,
+    eventType: z.literal(MMOOMM_PRODUCTION_JOB_UPDATED_EVENT_TYPE),
+    aggregateType: z.literal('production_state'),
+    aggregateId: UUID_V7_SCHEMA,
+    occurredAt: z.string().max(30).datetime({ offset: false }),
+    payload: z
+      .object({
+        productionStateId: UUID_V7_SCHEMA,
+        facilityId: UUID_V7_SCHEMA,
+        worldId: UUID_V7_SCHEMA,
+        jobId: UUID_V7_SCHEMA,
+        status: z.enum(['reserved', 'running', 'recovering', 'completed', 'cancelled']),
+        revision: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER)
+      })
+      .strict()
+  })
+  .strict()
+  .refine((event) => event.aggregateId === event.payload.productionStateId, {
+    message: 'aggregateId must match the production state id'
+  })
+
+const mmoommLogisticsShipmentUpdatedHostEventSchema = z
+  .object({
+    contractVersion: z.literal(1),
+    operationId: UUID_V7_SCHEMA,
+    eventType: z.literal(MMOOMM_LOGISTICS_SHIPMENT_UPDATED_EVENT_TYPE),
+    aggregateType: z.literal('logistics_state'),
+    aggregateId: UUID_V7_SCHEMA,
+    occurredAt: z.string().max(30).datetime({ offset: false }),
+    payload: z
+      .object({
+        shipmentId: UUID_V7_SCHEMA,
+        revision: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER),
+        status: z.enum(['reserved', 'in_transit', 'delivered', 'cancelled'])
+      })
+      .strict()
+  })
+  .strict()
+
+const mmoommShipIntegrityUpdatedHostEventSchema = z
+  .object({
+    contractVersion: z.literal(1),
+    operationId: UUID_V7_SCHEMA,
+    eventType: z.literal(MMOOMM_SHIP_INTEGRITY_UPDATED_EVENT_TYPE),
+    aggregateType: z.literal('flight_ship'),
+    aggregateId: UUID_V7_SCHEMA,
+    occurredAt: z.string().max(30).datetime({ offset: false }),
+    payload: z
+      .object({
+        shipId: UUID_V7_SCHEMA,
+        revision: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
+        integrity: z.number().int().min(0).max(MAX_MMOOMM_SHIP_INTEGRITY),
+        maxIntegrity: z.number().int().min(1).max(MAX_MMOOMM_SHIP_INTEGRITY),
+        disabled: z.boolean(),
+        shipStateVersion: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER),
+        controllerId: z.string().trim().min(1).max(128).nullable(),
+        fencingToken: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
+        expiresAtMs: z.number().finite().nonnegative().nullable(),
+        position: z
+          .object({
+            x: z.number().finite().min(-MAX_SCENE_COORDINATE_ABS).max(MAX_SCENE_COORDINATE_ABS),
+            y: z.number().finite().min(-MAX_SCENE_COORDINATE_ABS).max(MAX_SCENE_COORDINATE_ABS),
+            z: z.number().finite().min(-MAX_SCENE_COORDINATE_ABS).max(MAX_SCENE_COORDINATE_ABS)
+          })
+          .strict()
+      })
+      .strict()
+  })
+  .strict()
+  .refine((event) => event.aggregateId === event.payload.shipId, { message: 'aggregateId must match the ship id' })
+  .refine((event) => event.payload.integrity <= event.payload.maxIntegrity, {
+    message: 'integrity must not exceed maxIntegrity'
+  })
+  .refine((event) => event.payload.disabled === (event.payload.integrity === 0), {
+    message: 'disabled must match zero integrity'
+  })
+  .refine((event) => (event.payload.controllerId === null) === (event.payload.expiresAtMs === null), {
+    message: 'controller and lease expiration must be present together'
+  })
+
+const mmoommStructurePlacementUpdatedHostEventSchema = z
+  .object({
+    contractVersion: z.literal(1),
+    operationId: UUID_V7_SCHEMA,
+    eventType: z.literal(MMOOMM_STRUCTURE_PLACEMENT_UPDATED_EVENT_TYPE),
+    aggregateType: z.literal('world'),
+    aggregateId: UUID_V7_SCHEMA,
+    occurredAt: z.string().max(30).datetime({ offset: false }),
+    payload: z
+      .object({
+        placement: z
+          .object({
+            placementId: UUID_V7_SCHEMA,
+            blueprintCode: z
+              .string()
+              .min(1)
+              .max(64)
+              .regex(/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/u),
+            zoneCode: z
+              .string()
+              .min(1)
+              .max(64)
+              .regex(/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/u),
+            position: z
+              .object({
+                x: z.number().int().min(-MAX_MMOOMM_STRUCTURE_COORDINATE_MM).max(MAX_MMOOMM_STRUCTURE_COORDINATE_MM),
+                y: z.number().int().min(-MAX_MMOOMM_STRUCTURE_COORDINATE_MM).max(MAX_MMOOMM_STRUCTURE_COORDINATE_MM),
+                z: z.number().int().min(-MAX_MMOOMM_STRUCTURE_COORDINATE_MM).max(MAX_MMOOMM_STRUCTURE_COORDINATE_MM)
+              })
+              .strict(),
+            collisionRadiusMm: z.number().int().min(1).max(MAX_MMOOMM_STRUCTURE_RADIUS_MM),
+            placedAtMs: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER)
+          })
+          .strict(),
+        revision: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER)
+      })
+      .strict()
+  })
+  .strict()
+
+const mmoommHostEventSchema = z.union([
+  mmoommNavigationTargetSetHostEventSchema,
+  mmoommControllerLeaseHostEventSchema,
+  mmoommGateTransferHostEventSchema,
+  mmoommProductionJobUpdatedHostEventSchema,
+  mmoommLogisticsShipmentUpdatedHostEventSchema,
+  mmoommShipIntegrityUpdatedHostEventSchema,
+  mmoommStructurePlacementUpdatedHostEventSchema
+])
 
 const intentFrom = (value: unknown): MmoommMovementIntent | null => {
   const parsed = mmoommMovementIntentSchema.safeParse(value)
@@ -212,7 +495,7 @@ const createSchema = (capabilities: PlayCanvasRuntimeRoomCapabilities) =>
 export const createMmoommRoomPolicy = (
   context: PlayCanvasRuntimeRoomContext,
   capabilities: PlayCanvasRuntimeRoomCapabilities
-): PlayCanvasRuntimeRoomPolicy => {
+): MmoommRoomPolicyWithHostEvents => {
   if (
     context.productId !== MMOOMM_PRODUCT_ID ||
     context.productVersion !== MMOOMM_PRODUCT_VERSION ||
@@ -220,6 +503,12 @@ export const createMmoommRoomPolicy = (
     context.schemaFingerprint !== MMOOMM_SCHEMA_FINGERPRINT
   ) {
     throw new Error('MMOOMM_ROOM_POLICY_CONTEXT_INVALID')
+  }
+  // The host signs this opaque scope after resolving the user's persisted ship WorldId.
+  // First-run users must be bootstrapped before matchmaking; there is no shared fallback scope.
+  const effectiveScopeId = context.scopeId
+  if (typeof effectiveScopeId !== 'string' || effectiveScopeId.trim().length === 0) {
+    throw new Error('MMOOMM_ROOM_POLICY_SCOPE_INVALID')
   }
   const options = readRoomOptions(context)
   const primitives = createMmoommRoomMovementPrimitives()
@@ -232,7 +521,26 @@ export const createMmoommRoomPolicy = (
   const sequenceByShip = new Map<string, number>()
   const messageWindowBySession = new Map<string, { startedAt: number; count: number }>()
   const droppedSessions = new Set<string>()
+  const recentHostEventOperations = new Map<string, string>()
+  const pendingGateHandoffs = new Map<string, GateTransferHandoff>()
+  const completedGateTransfers = new Map<string, { transferId: string; transferVersion: number; shipStateVersion: number }>()
   let disposed = false
+
+  const rememberHostEventOperation = (operationId: string, signature: string): void => {
+    recentHostEventOperations.set(operationId, signature)
+    if (recentHostEventOperations.size > MAX_RECENT_HOST_EVENT_OPERATION_IDS) {
+      const oldestOperationId = recentHostEventOperations.keys().next().value
+      if (oldestOperationId) recentHostEventOperations.delete(oldestOperationId)
+    }
+  }
+
+  const rememberGateTransferRecord = <T>(records: Map<string, T>, actorId: string, record: T): void => {
+    records.set(actorId, record)
+    if (records.size > MAX_GATE_TRANSFER_RECORDS) {
+      const oldestActorId = records.keys().next().value
+      if (oldestActorId) records.delete(oldestActorId)
+    }
+  }
 
   const removeShipIfUnused = (shipId: string): void => {
     const runtime = ships.get(shipId)
@@ -243,53 +551,495 @@ export const createMmoommRoomPolicy = (
     sequenceByShip.delete(shipId)
   }
 
-  const spawnShip = (client: PlayCanvasRuntimeRoomClient): RoomRuntime | null => {
-    if (!client.userId) return null
-    const existingId = shipsByUser.get(client.userId)
-    const existing = existingId ? ships.get(existingId) : undefined
-    if (existing) {
-      existing.reconnectingUntil = null
-      const existingState = state.ships.get(existing.shipId)
-      if (existingState) {
-        existingState.connected = true
-        if (client.displayName?.trim()) existingState.displayName = client.displayName.trim()
-      }
-      return existing
+  const createPersistedShipRuntime = (
+    shipId: string,
+    ownerUserId: string,
+    position: MmoommVector3,
+    integrity: { revision: number; integrity: number; maxIntegrity: number; disabled: boolean } = {
+      revision: 0,
+      integrity: MAX_MMOOMM_SHIP_INTEGRITY,
+      maxIntegrity: MAX_MMOOMM_SHIP_INTEGRITY,
+      disabled: false
     }
-    const shipId = `ship:${capabilities.createUuidV7()}`
-    const spawn = simulation.resolveSpawnPosition(ships)
-    if (!spawn) return null
-    const movement = primitives.createStoppedMovementState(spawn)
+  ): { runtime: RoomRuntime; shipState: InstanceType<typeof schemas.ShipState> } => {
+    const ownerSessions = Array.from(sessions.values()).filter((session) => session.userId === ownerUserId && session.canControl)
+    const activeSessions = ownerSessions.filter((session) => !droppedSessions.has(session.client.sessionId))
+    const displayName = [...ownerSessions]
+      .reverse()
+      .find((session) => session.client.displayName?.trim())
+      ?.client.displayName?.trim()
+    const movement = primitives.createStoppedMovementState(position)
     const runtime: RoomRuntime = {
       shipId,
-      ownerUserId: client.userId,
-      displayName: client.displayName?.trim() || `Player ${ships.size + 1}`,
+      ownerUserId,
+      scopeId: effectiveScopeId,
+      displayName: displayName || `Player ${ships.size + 1}`,
       movement,
       heading: { x: 1, y: 0, z: 0 },
       currentCommand: { type: 'stop', objectId: '' },
       inputQueue: [],
-      reconnectingUntil: null,
-      sessions: new Set([client.sessionId])
+      reconnectingUntil: activeSessions.length > 0 ? null : capabilities.now() + RECONNECT_WINDOW_SECONDS * 1000,
+      sessions: new Set(activeSessions.map((session) => session.client.sessionId)),
+      persistentShipStateVersion: 0,
+      lastNavigationTargetEventTimeMs: null,
+      controllerFencingToken: 0,
+      controllerLeaseOperationId: null,
+      controllerLease: null,
+      integrityRevision: integrity.revision,
+      integrity: integrity.integrity,
+      maxIntegrity: integrity.maxIntegrity,
+      disabled: integrity.disabled,
+      gateTransferId: null,
+      lastGateTransferId: null,
+      lastGateTransferVersion: 0
     }
-    const ship = new schemas.ShipState()
-    ship.shipId = shipId
-    ship.displayName = runtime.displayName
-    ship.connected = true
-    Object.assign(ship.position, movement.position)
-    Object.assign(ship.velocity, movement.velocity)
-    Object.assign(ship.heading, runtime.heading)
-    Object.assign(ship.target, { x: 0, y: 0, z: 0 })
-    ship.currentCommand = 'stop'
-    ship.currentCommandObjectId = ''
-    ship.lastProcessedInputSeq = 0
-    ship.lastServerTick = state.serverTick
-    ship.hasTarget = false
-    ship.speed = 0
+    const shipState = new schemas.ShipState()
+    shipState.shipId = shipId
+    shipState.displayName = runtime.displayName
+    shipState.connected = activeSessions.length > 0
+    Object.assign(shipState.position, movement.position)
+    Object.assign(shipState.velocity, movement.velocity)
+    Object.assign(shipState.heading, runtime.heading)
+    Object.assign(shipState.target, { x: 0, y: 0, z: 0 })
+    shipState.currentCommand = 'stop'
+    shipState.currentCommandObjectId = ''
+    shipState.lastProcessedInputSeq = 0
+    shipState.lastServerTick = state.serverTick
+    shipState.hasTarget = false
+    shipState.speed = 0
     ships.set(shipId, runtime)
-    shipsByUser.set(client.userId, shipId)
+    shipsByUser.set(ownerUserId, shipId)
     sequenceByShip.set(shipId, 0)
-    state.ships.set(shipId, ship)
-    return runtime
+    state.ships.set(shipId, shipState)
+    for (const session of ownerSessions) session.shipId = shipId
+    for (const session of activeSessions) {
+      runtime.sessions.add(session.client.sessionId)
+      session.client.send('local_ship_assigned', { shipId })
+    }
+    return { runtime, shipState }
+  }
+
+  const applyShipIntegritySnapshot = (
+    runtime: RoomRuntime,
+    shipState: InstanceType<typeof schemas.ShipState>,
+    snapshot: { revision: number; integrity: number; maxIntegrity: number; disabled: boolean }
+  ): void => {
+    if (snapshot.revision < runtime.integrityRevision) return
+    if (snapshot.revision === runtime.integrityRevision) {
+      if (
+        snapshot.integrity !== runtime.integrity ||
+        snapshot.maxIntegrity !== runtime.maxIntegrity ||
+        snapshot.disabled !== runtime.disabled
+      ) {
+        throw new Error('MMOOMM_HOST_EVENT_INTEGRITY_REVISION_CONFLICT')
+      }
+      return
+    }
+
+    runtime.integrityRevision = snapshot.revision
+    runtime.integrity = snapshot.integrity
+    runtime.maxIntegrity = snapshot.maxIntegrity
+    runtime.disabled = snapshot.disabled
+    if (!snapshot.disabled) return
+
+    runtime.inputQueue.length = 0
+    runtime.movement = primitives.createStoppedMovementState(runtime.movement.position)
+    runtime.currentCommand = { type: 'stop', objectId: '' }
+    Object.assign(shipState.position, runtime.movement.position)
+    Object.assign(shipState.velocity, runtime.movement.velocity)
+    Object.assign(shipState.heading, runtime.heading)
+    Object.assign(shipState.target, { x: 0, y: 0, z: 0 })
+    shipState.currentCommand = 'stop'
+    shipState.currentCommandObjectId = ''
+    shipState.hasTarget = false
+    shipState.speed = 0
+  }
+
+  const sendPendingGateHandoff = (trustedActorId: string): void => {
+    const handoff = pendingGateHandoffs.get(trustedActorId)
+    if (!handoff) return
+    for (const session of sessions.values()) {
+      if (session.userId !== trustedActorId || !session.canControl) continue
+      try {
+        session.client.send(MMOOMM_GATE_TRANSFER_HANDOFF_MESSAGE_TYPE, handoff)
+      } catch {
+        // The pending handoff is replayed on reconnect or host-event redelivery.
+      }
+    }
+  }
+
+  const removeShipForGateHandoff = (runtime: RoomRuntime, handoff: GateTransferHandoff): void => {
+    for (const session of sessions.values()) {
+      if (session.userId !== runtime.ownerUserId || session.shipId !== runtime.shipId) continue
+      session.shipId = null
+      try {
+        session.client.send(MMOOMM_GATE_TRANSFER_HANDOFF_MESSAGE_TYPE, handoff)
+      } catch {
+        // Keep the handoff pending so a reconnect or outbox replay can deliver it.
+      }
+    }
+    runtime.sessions.clear()
+    ships.delete(runtime.shipId)
+    if (shipsByUser.get(runtime.ownerUserId) === runtime.shipId) shipsByUser.delete(runtime.ownerUserId)
+    state.ships.delete(runtime.shipId)
+    sequenceByShip.delete(runtime.shipId)
+  }
+
+  const sendControllerLeaseAppliedAcknowledgement = (runtime: RoomRuntime, operationId: string | null): void => {
+    const lease = runtime.controllerLease
+    if (
+      !operationId ||
+      runtime.controllerLeaseOperationId !== operationId ||
+      !lease ||
+      lease.fencingToken !== runtime.controllerFencingToken
+    ) {
+      return
+    }
+
+    const payload = { operationId, shipId: runtime.shipId, fencingToken: lease.fencingToken }
+    for (const sessionId of runtime.sessions) {
+      const session = sessions.get(sessionId)
+      if (!session || session.userId !== runtime.ownerUserId || !session.canControl) continue
+      try {
+        session.client.send(MMOOMM_CONTROL_LEASE_APPLIED_MESSAGE_TYPE, payload)
+      } catch {
+        // Room state is authoritative; a lost acknowledgement can be replayed after reconnect.
+      }
+    }
+  }
+
+  const applyNavigationTargetSetEvent = (hostEvent: z.infer<typeof mmoommNavigationTargetSetHostEventSchema>): void => {
+    const runtime = ships.get(hostEvent.aggregateId)
+    const shipState = state.ships.get(hostEvent.aggregateId)
+    if (!runtime || !shipState) throw new Error('MMOOMM_HOST_EVENT_AGGREGATE_NOT_FOUND')
+    if (runtime.scopeId !== effectiveScopeId) throw new Error('MMOOMM_HOST_EVENT_SCOPE_MISMATCH')
+    const occurredAtMs = Date.parse(hostEvent.occurredAt)
+    if (
+      !Number.isFinite(occurredAtMs) ||
+      (runtime.lastNavigationTargetEventTimeMs !== null && occurredAtMs <= runtime.lastNavigationTargetEventTimeMs)
+    ) {
+      return
+    }
+
+    const movement = runtime.movement
+    const cancelledInputSequence = Math.max(
+      shipState.lastProcessedInputSeq,
+      sequenceByShip.get(runtime.shipId) ?? shipState.lastProcessedInputSeq
+    )
+    const bodyRadius = Math.max(Math.abs(options.controlledHalfExtents.x), Math.abs(options.controlledHalfExtents.z))
+    const occupiedShips = Array.from(ships.values())
+      .filter((candidate) => candidate.shipId !== runtime.shipId && !candidate.reconnectingUntil)
+      .map((candidate) => ({
+        position: { ...candidate.movement.position },
+        radius: bodyRadius,
+        halfExtents: { ...options.controlledHalfExtents },
+        heading: { ...candidate.heading }
+      }))
+    const targetOutsideGuards = primitives.resolveSafeTargetOutsideGuards(
+      { ...movement.position },
+      { ...hostEvent.payload.target },
+      options.guardBoxes,
+      options.controlledHalfExtents,
+      bodyRadius
+    )
+    const safeTarget = primitives.resolveSafeTargetOutsideOccupiedEntities(
+      { ...movement.position },
+      targetOutsideGuards,
+      [...occupiedShips, ...options.occupiedSpheres],
+      options.controlledHalfExtents,
+      bodyRadius
+    )
+    const nextMovement = primitives.applyMoveToPointIntent(
+      {
+        position: { ...movement.position },
+        velocity: { ...movement.velocity },
+        target: movement.target ? { ...movement.target } : null,
+        speed: movement.speed
+      },
+      safeTarget
+    )
+    runtime.movement = nextMovement
+    runtime.currentCommand = { type: 'move_to_point', objectId: '' }
+    runtime.inputQueue = []
+    Object.assign(shipState.position, nextMovement.position)
+    Object.assign(shipState.velocity, nextMovement.velocity)
+    Object.assign(shipState.heading, runtime.heading)
+    Object.assign(shipState.target, safeTarget)
+    shipState.currentCommand = 'move_to_point'
+    shipState.currentCommandObjectId = ''
+    shipState.hasTarget = true
+    shipState.speed = nextMovement.speed
+    shipState.lastProcessedInputSeq = cancelledInputSequence
+    sequenceByShip.set(runtime.shipId, cancelledInputSequence)
+    runtime.lastNavigationTargetEventTimeMs = occurredAtMs
+  }
+
+  const applyControllerLeaseEvent = (hostEvent: z.infer<typeof mmoommControllerLeaseHostEventSchema>, trustedActorId: string): void => {
+    const completedTransfer = completedGateTransfers.get(trustedActorId)
+    if (completedTransfer) {
+      if (hostEvent.payload.shipStateVersion <= completedTransfer.shipStateVersion) return
+      throw new Error('MMOOMM_HOST_EVENT_SCOPE_MISMATCH')
+    }
+    const persistentShipId = hostEvent.payload.shipId
+    const ownedShipId = shipsByUser.get(trustedActorId)
+    let runtime = ownedShipId ? ships.get(ownedShipId) : undefined
+    let shipState = ownedShipId ? state.ships.get(ownedShipId) : undefined
+    if (Boolean(runtime) !== Boolean(shipState)) throw new Error('MMOOMM_HOST_EVENT_AGGREGATE_NOT_FOUND')
+    if (runtime && shipState && runtime.ownerUserId !== trustedActorId) throw new Error('MMOOMM_HOST_EVENT_AGGREGATE_CONFLICT')
+    if (runtime && runtime.scopeId !== effectiveScopeId) throw new Error('MMOOMM_HOST_EVENT_SCOPE_MISMATCH')
+    if (runtime && runtime.shipId !== persistentShipId) throw new Error('MMOOMM_HOST_EVENT_AGGREGATE_CONFLICT')
+    const existingPersistentRuntime = ships.get(persistentShipId)
+    if (existingPersistentRuntime && existingPersistentRuntime !== runtime) {
+      throw new Error('MMOOMM_HOST_EVENT_AGGREGATE_CONFLICT')
+    }
+    if (!runtime || !shipState) {
+      const created = createPersistedShipRuntime(persistentShipId, trustedActorId, hostEvent.payload.position, {
+        revision: hostEvent.payload.integrityRevision,
+        integrity: hostEvent.payload.integrity,
+        maxIntegrity: hostEvent.payload.maxIntegrity,
+        disabled: hostEvent.payload.disabled
+      })
+      runtime = created.runtime
+      shipState = created.shipState
+    }
+    applyShipIntegritySnapshot(runtime, shipState, {
+      revision: hostEvent.payload.integrityRevision,
+      integrity: hostEvent.payload.integrity,
+      maxIntegrity: hostEvent.payload.maxIntegrity,
+      disabled: hostEvent.payload.disabled
+    })
+    if (hostEvent.payload.shipStateVersion <= runtime.persistentShipStateVersion) return
+    const incomingToken = hostEvent.payload.fencingToken
+    if (incomingToken < runtime.controllerFencingToken) throw new Error('MMOOMM_HOST_EVENT_FENCING_CONFLICT')
+    const nextLease =
+      hostEvent.payload.controllerId !== null &&
+      hostEvent.payload.expiresAtMs !== null &&
+      hostEvent.payload.expiresAtMs > capabilities.now()
+        ? {
+            controllerId: hostEvent.payload.controllerId,
+            fencingToken: incomingToken,
+            expiresAtMs: hostEvent.payload.expiresAtMs
+          }
+        : null
+
+    runtime.persistentShipStateVersion = hostEvent.payload.shipStateVersion
+    runtime.controllerFencingToken = incomingToken
+    runtime.controllerLease = nextLease
+    runtime.controllerLeaseOperationId = hostEvent.operationId
+  }
+
+  const applyGateTransferEvent = (hostEvent: z.infer<typeof mmoommGateTransferHostEventSchema>, trustedActorId: string): void => {
+    const { status, transferId } = hostEvent.payload
+    const completedTransfer = completedGateTransfers.get(trustedActorId)
+    if (completedTransfer?.transferId === transferId) {
+      if (hostEvent.payload.shipStateVersion < completedTransfer.shipStateVersion) return
+      if (
+        hostEvent.payload.shipStateVersion === completedTransfer.shipStateVersion &&
+        hostEvent.payload.transferVersion <= completedTransfer.transferVersion
+      ) {
+        if (status === 'arrived') sendPendingGateHandoff(trustedActorId)
+        return
+      }
+      if (hostEvent.payload.shipStateVersion > completedTransfer.shipStateVersion) {
+        throw new Error('MMOOMM_HOST_EVENT_SCOPE_MISMATCH')
+      }
+    }
+    const runtimeShipId = shipsByUser.get(trustedActorId)
+    const runtime = runtimeShipId ? ships.get(runtimeShipId) : undefined
+    if (!runtime && status === 'arrived') {
+      // The host routes this committed event to the transfer's original room scope.
+      // A restarted room has no in-memory ship to remove, but must still complete
+      // the durable transfer by delivering its client handoff.
+      const handoff: GateTransferHandoff = { transferId }
+      rememberGateTransferRecord(completedGateTransfers, trustedActorId, {
+        transferId,
+        transferVersion: hostEvent.payload.transferVersion,
+        shipStateVersion: hostEvent.payload.shipStateVersion
+      })
+      rememberGateTransferRecord(pendingGateHandoffs, trustedActorId, handoff)
+      sendPendingGateHandoff(trustedActorId)
+      return
+    }
+    if (!runtime) throw new Error('MMOOMM_HOST_EVENT_AGGREGATE_NOT_FOUND')
+    if (runtime.scopeId !== effectiveScopeId) throw new Error('MMOOMM_HOST_EVENT_SCOPE_MISMATCH')
+    const incomingShipStateVersion = hostEvent.payload.shipStateVersion
+    if (incomingShipStateVersion < runtime.persistentShipStateVersion) return
+    const advancesShipState = incomingShipStateVersion > runtime.persistentShipStateVersion
+    if (!advancesShipState && runtime.lastGateTransferId !== transferId) return
+    if (runtime.lastGateTransferId === transferId && hostEvent.payload.transferVersion <= runtime.lastGateTransferVersion) return
+    if (!advancesShipState && runtime.gateTransferId !== null && runtime.gateTransferId !== transferId) return
+
+    // A newer host ship version is authoritative over a transfer still held by
+    // this room. This also lets a later reservation recover from an earlier
+    // reservation/cancellation pair delivered out of order.
+    if (advancesShipState) {
+      runtime.persistentShipStateVersion = incomingShipStateVersion
+      runtime.lastGateTransferId = transferId
+      runtime.lastGateTransferVersion = 0
+      if (runtime.gateTransferId !== transferId) runtime.gateTransferId = null
+    }
+
+    runtime.lastGateTransferId = transferId
+    runtime.lastGateTransferVersion = hostEvent.payload.transferVersion
+    if (status === 'cancelled' && runtime.gateTransferId === null) return
+
+    if (status === 'reserved' || status === 'committed' || status === 'recovering') {
+      runtime.gateTransferId = transferId
+      return
+    }
+    if (status === 'cancelled') {
+      runtime.gateTransferId = null
+      return
+    }
+
+    const nextFencingToken = hostEvent.payload.controllerLeaseRevocation?.fencingToken
+    if (nextFencingToken === undefined || nextFencingToken <= runtime.controllerFencingToken) {
+      throw new Error('MMOOMM_HOST_EVENT_FENCING_CONFLICT')
+    }
+    runtime.controllerFencingToken = nextFencingToken
+    runtime.controllerLease = null
+    const handoff: GateTransferHandoff = { transferId }
+    rememberGateTransferRecord(completedGateTransfers, trustedActorId, {
+      transferId,
+      transferVersion: hostEvent.payload.transferVersion,
+      shipStateVersion: incomingShipStateVersion
+    })
+    rememberGateTransferRecord(pendingGateHandoffs, trustedActorId, handoff)
+    removeShipForGateHandoff(runtime, handoff)
+  }
+
+  const applyProductionJobUpdatedEvent = (
+    hostEvent: z.infer<typeof mmoommProductionJobUpdatedHostEventSchema>,
+    trustedActorId: string
+  ): void => {
+    const payload = { operationId: hostEvent.operationId, ...hostEvent.payload }
+    for (const session of sessions.values()) {
+      if (session.userId !== trustedActorId) continue
+      try {
+        session.client.send(MMOOMM_PRODUCTION_JOB_UPDATED_MESSAGE_TYPE, payload)
+      } catch {
+        // The persisted production state is authoritative; clients can reload it after reconnect.
+      }
+    }
+  }
+
+  const applyLogisticsShipmentUpdatedEvent = (
+    hostEvent: z.infer<typeof mmoommLogisticsShipmentUpdatedHostEventSchema>,
+    trustedActorId: string
+  ): void => {
+    const payload = { operationId: hostEvent.operationId, ...hostEvent.payload }
+    for (const session of sessions.values()) {
+      if (session.userId !== trustedActorId) continue
+      try {
+        session.client.send(MMOOMM_LOGISTICS_SHIPMENT_UPDATED_MESSAGE_TYPE, payload)
+      } catch {
+        // The persisted logistics state is authoritative; clients can reload it after reconnect.
+      }
+    }
+  }
+
+  const applyShipIntegrityUpdatedEvent = (
+    hostEvent: z.infer<typeof mmoommShipIntegrityUpdatedHostEventSchema>,
+    trustedActorId: string
+  ): void => {
+    const { shipId, revision, integrity, maxIntegrity, disabled } = hostEvent.payload
+    const completedTransfer = completedGateTransfers.get(trustedActorId)
+    if (completedTransfer) {
+      if (hostEvent.payload.shipStateVersion <= completedTransfer.shipStateVersion) return
+      throw new Error('MMOOMM_HOST_EVENT_SCOPE_MISMATCH')
+    }
+    let runtime = ships.get(shipId)
+    if (!runtime) {
+      const created = createPersistedShipRuntime(shipId, trustedActorId, hostEvent.payload.position, {
+        revision,
+        integrity,
+        maxIntegrity,
+        disabled
+      })
+      runtime = created.runtime
+      runtime.persistentShipStateVersion = hostEvent.payload.shipStateVersion
+      runtime.controllerFencingToken = hostEvent.payload.fencingToken
+      runtime.controllerLease =
+        hostEvent.payload.controllerId !== null &&
+        hostEvent.payload.expiresAtMs !== null &&
+        hostEvent.payload.expiresAtMs > capabilities.now()
+          ? {
+              controllerId: hostEvent.payload.controllerId,
+              fencingToken: hostEvent.payload.fencingToken,
+              expiresAtMs: hostEvent.payload.expiresAtMs
+            }
+          : null
+    }
+    if (runtime.ownerUserId !== trustedActorId) throw new Error('MMOOMM_HOST_EVENT_AGGREGATE_CONFLICT')
+    if (runtime.scopeId !== effectiveScopeId) throw new Error('MMOOMM_HOST_EVENT_SCOPE_MISMATCH')
+    if (hostEvent.payload.shipStateVersion < runtime.persistentShipStateVersion) return
+    if (hostEvent.payload.fencingToken < runtime.controllerFencingToken) {
+      throw new Error('MMOOMM_HOST_EVENT_FENCING_CONFLICT')
+    }
+    const shipState = state.ships.get(shipId)
+    if (!shipState) throw new Error('MMOOMM_HOST_EVENT_AGGREGATE_NOT_FOUND')
+    applyShipIntegritySnapshot(runtime, shipState, { revision, integrity, maxIntegrity, disabled })
+    runtime.persistentShipStateVersion = hostEvent.payload.shipStateVersion
+    runtime.controllerFencingToken = hostEvent.payload.fencingToken
+    runtime.controllerLease =
+      hostEvent.payload.controllerId !== null &&
+      hostEvent.payload.expiresAtMs !== null &&
+      hostEvent.payload.expiresAtMs > capabilities.now()
+        ? {
+            controllerId: hostEvent.payload.controllerId,
+            fencingToken: hostEvent.payload.fencingToken,
+            expiresAtMs: hostEvent.payload.expiresAtMs
+          }
+        : null
+
+    const message = { operationId: hostEvent.operationId, shipId, revision, integrity, maxIntegrity, disabled }
+    for (const session of sessions.values()) {
+      if (session.userId !== trustedActorId || session.shipId !== shipId || !runtime.sessions.has(session.client.sessionId)) {
+        continue
+      }
+      try {
+        session.client.send(MMOOMM_SHIP_INTEGRITY_UPDATED_MESSAGE_TYPE, message)
+      } catch {
+        // The persisted ship-integrity state is authoritative; clients can reload it after reconnect.
+      }
+    }
+  }
+
+  const applyStructurePlacementUpdatedEvent = (hostEvent: z.infer<typeof mmoommStructurePlacementUpdatedHostEventSchema>): void => {
+    const { placement, revision } = hostEvent.payload
+    const message = {
+      operationId: hostEvent.operationId,
+      revision,
+      placement: {
+        placementId: placement.placementId,
+        blueprintCode: placement.blueprintCode,
+        zoneCode: placement.zoneCode,
+        position: { x: placement.position.x, y: placement.position.y, z: placement.position.z },
+        collisionRadiusMm: placement.collisionRadiusMm,
+        placedAtMs: placement.placedAtMs
+      }
+    }
+
+    // The host routes the event to the exact runtime scope; only live owners with an in-scope room ship receive it.
+    for (const session of sessions.values()) {
+      const shipId = session.shipId
+      const runtime = shipId ? ships.get(shipId) : undefined
+      if (
+        !runtime ||
+        session.userId !== runtime.ownerUserId ||
+        runtime.scopeId !== effectiveScopeId ||
+        !state.ships.has(runtime.shipId) ||
+        !runtime.sessions.has(session.client.sessionId) ||
+        droppedSessions.has(session.client.sessionId)
+      ) {
+        continue
+      }
+      try {
+        session.client.send(MMOOMM_STRUCTURE_PLACEMENT_UPDATED_MESSAGE_TYPE, message)
+      } catch {
+        // Placement state is persisted by the host; clients can reload it after reconnect.
+      }
+    }
   }
 
   const removeSession = (client: PlayCanvasRuntimeRoomClient): void => {
@@ -318,13 +1068,24 @@ export const createMmoommRoomPolicy = (
     onJoin(client) {
       if (disposed || !client.sessionId) return false
       if (client.canControl && !client.userId) return false
-      const runtime = client.canControl ? spawnShip(client) : null
-      if (client.canControl && !runtime) return false
+      const existingShipId = client.canControl && client.userId ? shipsByUser.get(client.userId) : undefined
+      const runtime = existingShipId ? ships.get(existingShipId) : undefined
+      if (runtime && runtime.ownerUserId !== client.userId) return false
+      if (runtime) {
+        runtime.reconnectingUntil = null
+        const existingState = state.ships.get(runtime.shipId)
+        if (existingState) {
+          existingState.connected = true
+          if (client.displayName?.trim()) existingState.displayName = client.displayName.trim()
+        }
+      }
       if (runtime) runtime.sessions.add(client.sessionId)
       const record: SessionRecord = { client, userId: client.userId, shipId: runtime?.shipId ?? null, canControl: client.canControl }
       sessions.set(client.sessionId, record)
+      if (!runtime && record.userId) sendPendingGateHandoff(record.userId)
       if (runtime) {
         client.send('local_ship_assigned', { shipId: runtime.shipId })
+        sendControllerLeaseAppliedAcknowledgement(runtime, runtime.controllerLeaseOperationId)
       }
       return true
     },
@@ -351,7 +1112,12 @@ export const createMmoommRoomPolicy = (
       if (disposed) return false
       const record = sessions.get(client.sessionId)
       if (!record || record.userId !== client.userId || record.canControl !== client.canControl) return false
-      if (!record.shipId) return true
+      record.client = client
+      droppedSessions.delete(client.sessionId)
+      if (!record.shipId) {
+        if (record.userId) sendPendingGateHandoff(record.userId)
+        return true
+      }
       const runtime = ships.get(record.shipId)
       if (!runtime || runtime.ownerUserId !== client.userId) return false
       if (runtime.reconnectingUntil !== null && runtime.reconnectingUntil < capabilities.now()) {
@@ -365,6 +1131,7 @@ export const createMmoommRoomPolicy = (
       const ship = state.ships.get(runtime.shipId)
       if (ship) ship.connected = true
       client.send('local_ship_assigned', { shipId: runtime.shipId })
+      sendControllerLeaseAppliedAcknowledgement(runtime, runtime.controllerLeaseOperationId)
       return true
     },
     onLeave(client, _consented) {
@@ -394,17 +1161,88 @@ export const createMmoommRoomPolicy = (
         if (record?.shipId) client.send('local_ship_assigned', { shipId: record.shipId })
         return
       }
+      if (messageType === MMOOMM_GATE_TRANSFER_HANDOFF_ACK_MESSAGE_TYPE) {
+        if (!record.canControl || !record.userId || record.userId !== client.userId) return
+        const parsedAck = gateTransferHandoffAckSchema.safeParse(payload)
+        if (!parsedAck.success) return
+        if (pendingGateHandoffs.get(record.userId)?.transferId === parsedAck.data.transferId) {
+          pendingGateHandoffs.delete(record.userId)
+        }
+        return
+      }
       if (messageType !== 'intent') return
       if (!record?.canControl || !record.shipId || record.userId !== client.userId || !client.canControl) return
       const runtime = ships.get(record.shipId)
       if (!runtime || runtime.ownerUserId !== client.userId) return
       const intent = intentFrom(payload)
       if (!intent || !Number.isInteger(intent.seq) || intent.seq <= 0 || intent.seq > 2147483647) return
+      const lease = runtime.controllerLease
+      if (
+        !lease ||
+        runtime.disabled ||
+        runtime.integrity <= 0 ||
+        runtime.gateTransferId !== null ||
+        lease.expiresAtMs <= now ||
+        intent.controllerId !== lease.controllerId ||
+        intent.fencingToken !== lease.fencingToken ||
+        intent.fencingToken !== runtime.controllerFencingToken
+      ) {
+        return
+      }
       const previousSequence = sequenceByShip.get(runtime.shipId) ?? 0
       if (intent.seq <= previousSequence || intent.seq > previousSequence + MAX_INPUT_SEQUENCE_WINDOW) return
       sequenceByShip.set(runtime.shipId, intent.seq)
       if (runtime.inputQueue.length >= MAX_QUEUED_INPUTS_PER_SHIP) runtime.inputQueue.shift()
       runtime.inputQueue.push(intent)
+    },
+    onHostEvent(event, trustedActorId) {
+      if (disposed) throw new Error('MMOOMM_HOST_EVENT_UNAVAILABLE')
+      const parsedEvent = mmoommHostEventSchema.safeParse(event)
+      if (!parsedEvent.success) throw new Error('MMOOMM_HOST_EVENT_INVALID')
+
+      const hostEvent = parsedEvent.data
+      let actorId: string | undefined
+      if (
+        hostEvent.eventType !== MMOOMM_SHIP_NAVIGATION_TARGET_SET_EVENT_TYPE &&
+        hostEvent.eventType !== MMOOMM_STRUCTURE_PLACEMENT_UPDATED_EVENT_TYPE
+      ) {
+        const parsedActorId = HOST_EVENT_ACTOR_ID_SCHEMA.safeParse(trustedActorId)
+        if (!parsedActorId.success) throw new Error('MMOOMM_HOST_EVENT_ACTOR_REQUIRED')
+        actorId = parsedActorId.data
+      }
+      const signature = actorId === undefined ? JSON.stringify(hostEvent) : JSON.stringify({ event: hostEvent, trustedActorId: actorId })
+      const existingSignature = recentHostEventOperations.get(hostEvent.operationId)
+      if (existingSignature !== undefined) {
+        if (existingSignature !== signature) throw new Error('MMOOMM_HOST_EVENT_IDEMPOTENCY_CONFLICT')
+        if (hostEvent.eventType === MMOOMM_CONTROLLER_LEASE_CHANGED_EVENT_TYPE && actorId) {
+          const runtimeShipId = shipsByUser.get(actorId)
+          const runtime = runtimeShipId ? ships.get(runtimeShipId) : undefined
+          if (runtime) sendControllerLeaseAppliedAcknowledgement(runtime, hostEvent.operationId)
+        } else if (hostEvent.eventType === 'mmoomm.gate-transfer.arrived' && actorId) {
+          sendPendingGateHandoff(actorId)
+        }
+        return
+      }
+
+      if (hostEvent.eventType === MMOOMM_SHIP_NAVIGATION_TARGET_SET_EVENT_TYPE) {
+        applyNavigationTargetSetEvent(hostEvent)
+      } else if (hostEvent.eventType === MMOOMM_CONTROLLER_LEASE_CHANGED_EVENT_TYPE) {
+        applyControllerLeaseEvent(hostEvent, actorId!)
+        const runtimeShipId = shipsByUser.get(actorId!)
+        const runtime = runtimeShipId ? ships.get(runtimeShipId) : undefined
+        if (runtime) sendControllerLeaseAppliedAcknowledgement(runtime, hostEvent.operationId)
+      } else if (hostEvent.eventType === MMOOMM_PRODUCTION_JOB_UPDATED_EVENT_TYPE) {
+        applyProductionJobUpdatedEvent(hostEvent, actorId!)
+      } else if (hostEvent.eventType === MMOOMM_LOGISTICS_SHIPMENT_UPDATED_EVENT_TYPE) {
+        applyLogisticsShipmentUpdatedEvent(hostEvent, actorId!)
+      } else if (hostEvent.eventType === MMOOMM_SHIP_INTEGRITY_UPDATED_EVENT_TYPE) {
+        applyShipIntegrityUpdatedEvent(hostEvent, actorId!)
+      } else if (hostEvent.eventType === MMOOMM_STRUCTURE_PLACEMENT_UPDATED_EVENT_TYPE) {
+        applyStructurePlacementUpdatedEvent(hostEvent)
+      } else {
+        applyGateTransferEvent(hostEvent, actorId!)
+      }
+      rememberHostEventOperation(hostEvent.operationId, signature)
     },
     onTick(deltaMs) {
       if (disposed || !Number.isFinite(deltaMs)) return
@@ -423,6 +1261,9 @@ export const createMmoommRoomPolicy = (
       sequenceByShip.clear()
       messageWindowBySession.clear()
       droppedSessions.clear()
+      recentHostEventOperations.clear()
+      pendingGateHandoffs.clear()
+      completedGateTransfers.clear()
     },
     resolveParticipantContext(userId) {
       const shipId = shipsByUser.get(userId)

@@ -1,0 +1,13 @@
+{
+  "artifact": "browser-ui.mjs",
+  "algorithm": "sha256",
+  "sha256": "52aa1b85e4e112ed5a0228ba483b16c3610d03a6b0d6bea32112e427b01004a9",
+  "descriptor": {
+    "artifactType": "mmoomm-browser-ui",
+    "browserUiAbiVersion": 1,
+    "productId": "universo-mmoomm",
+    "productVersion": "0.1.0",
+    "hostContractVersion": 3,
+    "moduleFormat": "esm"
+  }
+}
