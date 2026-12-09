@@ -85,7 +85,7 @@ const createHostAdapterWithCapabilities = (
   capabilities: BrowserColyseusCapabilities
 ): MmoommBrowserHostAdapter => {
   const visualLabScene = resolveVisualLabScene(options.productConfiguration)
-  const runtimeOptions: MmoommPlayCanvasRuntimeOptions = {
+  const runtimeOptionsWithoutControl: Omit<MmoommPlayCanvasRuntimeOptions, 'controlledObjectId'> = {
     ...(options.applicationId !== undefined ? { applicationId: options.applicationId } : {}),
     apiBaseUrl: options.apiBaseUrl,
     canControlScene: options.canControlScene,
@@ -100,7 +100,6 @@ const createHostAdapterWithCapabilities = (
       position: { ...object.position },
       scale: { ...object.scale }
     })),
-    controlledObjectId: options.controlledObjectId,
     ...(options.targetObjectId ? { targetObjectId: options.targetObjectId } : {}),
     ...(options.sceneConfig ? { sceneConfig: options.sceneConfig } : {}),
     ...(visualLabScene ? { visualLabScene } : {}),
@@ -110,14 +109,18 @@ const createHostAdapterWithCapabilities = (
     ...(options.onParticipantSummary ? { onParticipantSummary: options.onParticipantSummary } : {}),
     ...(options.onLocalShipAssigned ? { onLocalShipAssigned: options.onLocalShipAssigned } : {})
   }
-  const runtimeAdapter = runtimeOptions.visualLabScene
+  const runtimeAdapter = visualLabScene
     ? createMmoommVisualLabAdapter({
-        visualLabScene: runtimeOptions.visualLabScene,
-        requiresRuntimeModule: runtimeOptions.requiresRuntimeModule === true,
-        runtimeAccessMode: runtimeOptions.runtimeAccessMode,
-        widgetCapabilities: runtimeOptions.widgetCapabilities
+        visualLabScene,
+        requiresRuntimeModule: options.requiresRuntimeModule,
+        runtimeAccessMode: options.runtimeAccessMode,
+        widgetCapabilities: options.widgetCapabilities
       })
-    : createMmoommPlayCanvasAdapter(runtimeOptions)
+    : options.controlledObjectId
+    ? createMmoommPlayCanvasAdapter({ ...runtimeOptionsWithoutControl, controlledObjectId: options.controlledObjectId })
+    : (() => {
+        throw new Error('MMOOMM_CONTROLLED_OBJECT_UNAVAILABLE')
+      })()
   return {
     contractVersion: PLAYCANVAS_HOST_CONTRACT_VERSION,
     mount(context: MmoommBrowserHostAdapterContext) {

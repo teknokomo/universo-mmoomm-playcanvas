@@ -1,9 +1,9 @@
 import { readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import process from 'node:process'
-import ts from 'typescript'
+import { build } from 'esbuild'
 import prettier from 'prettier'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, URL } from 'node:url'
 
 const repoRoot = fileURLToPath(new URL('../../', import.meta.url))
 const bundleDirectory = path.dirname(fileURLToPath(import.meta.url))
@@ -22,35 +22,29 @@ const sources = [
   }
 ]
 
-const compilerOptions = {
-  module: ts.ModuleKind.ESNext,
-  target: ts.ScriptTarget.ES2022,
-  verbatimModuleSyntax: true
-}
-
 const formatGeneratedJavaScript = async (text, filepath) => {
   const config = (await prettier.resolveConfig(filepath)) ?? {}
   return prettier.format(text, { ...config, filepath })
 }
 
 for (const source of sources) {
-  const text = await readFile(source.sourcePath, 'utf8')
-  const result = ts.transpileModule(text, {
-    fileName: source.sourcePath,
-    compilerOptions,
-    reportDiagnostics: true
+  const result = await build({
+    entryPoints: [source.sourcePath],
+    bundle: true,
+    write: false,
+    format: 'esm',
+    platform: 'node',
+    target: 'node22',
+    packages: 'external',
+    sourcemap: false,
+    legalComments: 'none',
+    logLevel: 'silent'
   })
-  const errors = (result.diagnostics ?? []).filter((diagnostic) => diagnostic.category === ts.DiagnosticCategory.Error)
-  if (errors.length) {
-    throw new Error(
-      ts.formatDiagnosticsWithColorAndContext(errors, {
-        getCurrentDirectory: () => repoRoot,
-        getCanonicalFileName: (fileName) => fileName,
-        getNewLine: () => '\n'
-      })
-    )
+  const output = result.outputFiles?.[0]
+  if (!output || result.outputFiles.length !== 1) {
+    throw new Error(`Expected one bundled generator output for ${source.sourcePath}`)
   }
-  await writeFile(source.outputPath, await formatGeneratedJavaScript(result.outputText, source.outputPath))
+  await writeFile(source.outputPath, await formatGeneratedJavaScript(output.text, source.outputPath))
 }
 
 let generatorSource = await readFile(generatorSourcePath, 'utf8')

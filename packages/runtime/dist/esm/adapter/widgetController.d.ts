@@ -1,10 +1,12 @@
 import type { PlayCanvasWidgetController, PlayCanvasWidgetHostCapabilities, PlayCanvasWidgetRealtimeStatus } from '@teknokomo/platformo-react-contracts/playcanvas/host';
 import type { MmoommVisualLabScene } from '@teknokomo/mmoomm-playcanvas/contracts';
 import type { MmoommMiningLayer } from '../mining/layer.js';
-import type { MmoommSceneObjectConfig, MmoommVector3 } from './contract.js';
+import type { MmoommRuntimeEvent, MmoommRuntimeEventPayload, MmoommRuntimeEventType, MmoommSceneObjectConfig, MmoommVector3 } from './contract.js';
+import { type ControlCredential } from './widgetControlLease.js';
 interface MmoommWidgetControllerOptions {
     runtimeAccessMode: 'member' | 'public';
     applicationId?: string;
+    widgetId?: string;
     currentWorkspaceId?: string | null;
     canControlScene: boolean;
     sceneObjects: readonly MmoommSceneObjectConfig[];
@@ -25,12 +27,15 @@ interface MmoommWidgetControllerOptions {
 export interface MmoommWidgetController extends PlayCanvasWidgetController {
     start(): void;
     dispose(): void;
+    getControlCredential(): ControlCredential | null;
     setRealtimeStatus(status: PlayCanvasWidgetRealtimeStatus): void;
     setParticipants(summary: {
         total: number;
         remote: number;
     }): void;
     setLocalShipAssigned(assigned: boolean): void;
+    subscribeMmoommRuntimeEvent<TType extends MmoommRuntimeEventType>(type: TType, listener: (payload: MmoommRuntimeEventPayload<TType>) => void): () => void;
+    publishMmoommRuntimeEvent(event: MmoommRuntimeEvent): void;
 }
 export declare const createMmoommWidgetController: (options: MmoommWidgetControllerOptions) => MmoommWidgetController;
 export {};

@@ -16,6 +16,12 @@ var __exportStar = (this && this.__exportStar) || function(m, exports) {
 Object.defineProperty(exports, "__esModule", { value: true });
 __exportStar(require("./authoring"), exports);
 __exportStar(require("./economy/economyRuntime"), exports);
+__exportStar(require("./gateTravel"), exports);
+__exportStar(require("./navigation"), exports);
+__exportStar(require("./exploration"), exports);
+__exportStar(require("./pilotSkills"), exports);
 __exportStar(require("./playcanvas/mmoommRuntimeMetadata"), exports);
+__exportStar(require("./structurePlacement"), exports);
+__exportStar(require("./shipIntegrity"), exports);
 __exportStar(require("./colyseus"), exports);
 //# sourceMappingURL=index.js.map

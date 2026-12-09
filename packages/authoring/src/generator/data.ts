@@ -1,3 +1,24 @@
+import { MMOOMM_DOMAIN_DATA } from './domainData.js'
+import { localizedInput } from './localizedInput.js'
+export {
+  FLIGHT_WORLD_CODE,
+  FLIGHT_GATE_CODE,
+  FLIGHT_SHIP_CODE,
+  FLIGHT_GATE_TRANSFER_CODE,
+  PRODUCTION_CATALOG_CODE,
+  PRODUCTION_FACILITY_CODE,
+  PRODUCTION_STATE_CODE,
+  MISSION_CATALOG_CODE,
+  PLAYER_MISSION_CODE,
+  MISSION_JOURNAL_ENTRY_CODE,
+  PRODUCTION_CATALOG_ROW_CODE,
+  PRODUCTION_CATALOG_JSON_MAX_LENGTH,
+  MISSION_CATALOG_JSON_MAX_LENGTH,
+  PRODUCTION_RECIPE_CATALOG_JSON,
+  PRODUCTION_STARTER_INVENTORY_JSON
+} from './domainData.js'
+export { localizedInput } from './localizedInput.js'
+export type { MmoommLocalizedText } from './localizedInput.js'
 export const STABLE_TIMESTAMP = '1970-01-01T00:00:00.000Z'
 
 export const SPACE_SECTION_CODENAME = 'FlightWorld'
@@ -24,7 +45,6 @@ export const ECONOMY_POSTING_MODULE_NAME = {
 export const ASTEROID_CODE = 'Asteroid'
 export const ASTEROID_STATUS_ENUM = 'AsteroidStatus'
 export const MINING_CONSTANTS_CODE = 'MiningConstants'
-
 export const MINING_RADIUS_METERS = 80
 export const MINING_COOLDOWN_MS = 350
 export const CHUNKS_PER_HIT_MIN = 1
@@ -43,8 +63,6 @@ export const FUEL_PRICE_PER_LITER = 5
 export const MAX_CARGO_MASS_KG = 100
 export const MARKET_RADIUS_METERS = 80
 
-export type MmoommLocalizedText = { en: string; ru: string }
-
 export const localizedText = (en: string, ru: string, primary: 'en' | 'ru' = 'en') => ({
   _schema: '1',
   locales: {
@@ -54,8 +72,6 @@ export const localizedText = (en: string, ru: string, primary: 'en' | 'ru' = 'en
   _primary: primary
 })
 
-export const localizedInput = (en: string, ru: string): MmoommLocalizedText => ({ en, ru })
-
 export const MMOOMM_PLATFORM_COMPATIBILITY = {
   platformRevision: '62cc34c4315a8fc9283ce4dc67539a8daa1ffeb2',
   editor: 'v2.30.4',
@@ -63,7 +79,7 @@ export const MMOOMM_PLATFORM_COMPATIBILITY = {
   // fingerprint when preparing an integration plan.
   editorBuildLockHash: 'sha256:fd1a6bb914290a43198473b94f1ec0f01e59bd6a5a116898320491023bfe1f0c',
   runtimeEngine: '2.21.4',
-  colyseusProtocol: 1
+  colyseusProtocol: 2
 } as const
 
 export const MMOOMM_AUTHORING_PROJECT = {
@@ -124,7 +140,7 @@ export const MMOOMM_GENERATOR_DEFINITION = {
       packageName: '@universo-react/playcanvas-editor-frontend',
       version: '0.1.0',
       target: null,
-      upstreamVersion: 'v2.30.4-vendor'
+      upstreamVersion: '2.30.4'
     },
     {
       label: 'PlayCanvas Engine',
@@ -159,9 +175,9 @@ export const MMOOMM_GENERATOR_DEFINITION = {
       showInMenu: true,
       menuIcon: 'analytics'
     },
-    { codename: 'FlightShip', name: localizedInput('Flight Ship', 'Корабль') },
     { codename: 'FlightStation', name: localizedInput('Flight Station', 'Станция') }
   ],
+  domainData: MMOOMM_DOMAIN_DATA,
   movementCommands: {
     name: localizedInput('Movement Commands', 'Команды движения'),
     codename: 'MovementCommands',
@@ -201,6 +217,7 @@ export const MMOOMM_GENERATOR_DEFINITION = {
         codename: OPERATION_TYPE_ENUM,
         values: [
           { codename: 'StarterGrant', name: localizedInput('Starter grant', 'Стартовый грант'), isDefault: true },
+          { codename: 'MissionReward', name: localizedInput('Mission reward', 'Награда за миссию'), isDefault: false },
           { codename: 'Sell', name: localizedInput('Sell', 'Продажа'), isDefault: false },
           { codename: 'Buy', name: localizedInput('Buy', 'Покупка'), isDefault: false },
           { codename: 'Mine', name: localizedInput('Mine', 'Добыча'), isDefault: false },
@@ -392,6 +409,45 @@ export const MMOOMM_GENERATOR_DEFINITION = {
           MassPerUnit: 0.8,
           VolumePerUnit: 0.001,
           BasePrice: FUEL_PRICE_PER_LITER,
+          Status: 'Active'
+        }
+      },
+      {
+        objectCodename: NOMENCLATURE_CODE,
+        key: 'alloy',
+        data: {
+          Code: 'ALLOY',
+          Name: 'Alloy',
+          Unit: { enumerationCodename: UNIT_ENUM, valueCodename: 'Kg' },
+          MassPerUnit: 1,
+          VolumePerUnit: 0.001,
+          BasePrice: 20,
+          Status: 'Active'
+        }
+      },
+      {
+        objectCodename: NOMENCLATURE_CODE,
+        key: 'module',
+        data: {
+          Code: 'MODULE',
+          Name: 'Module',
+          Unit: { enumerationCodename: UNIT_ENUM, valueCodename: 'Unit' },
+          MassPerUnit: 2.8,
+          VolumePerUnit: 0.003,
+          BasePrice: 45,
+          Status: 'Active'
+        }
+      },
+      {
+        objectCodename: NOMENCLATURE_CODE,
+        key: 'engine',
+        data: {
+          Code: 'ENGINE',
+          Name: 'Engine',
+          Unit: { enumerationCodename: UNIT_ENUM, valueCodename: 'Unit' },
+          MassPerUnit: 5.6,
+          VolumePerUnit: 0.006,
+          BasePrice: 90,
           Status: 'Active'
         }
       }

@@ -1,4 +1,5 @@
 import type { MmoommRuntimeScene, MmoommVisualLabScene } from '@teknokomo/mmoomm-playcanvas/contracts';
+import type { MmoommShipIntegrityUpdatedMessage, MmoommStructurePlacementUpdatedMessage, MmoommStructurePlacementSnapshot } from '@teknokomo/mmoomm-contracts';
 import type { CanvasPickResult, PlayCanvasHostAdapter, PlayCanvasHostAdapterContext, PlayCanvasHostAdapterMount, PlayCanvasWidgetHostCapabilities, PlayCanvasVector3Like } from '@teknokomo/platformo-react-contracts/playcanvas/host';
 import type { MmoommParticipantSummary, MmoommRealtimeStatus } from '../realtime/contract.js';
 export type MmoommSceneObjectConfig = NonNullable<MmoommRuntimeScene['objects']>[number];
@@ -12,6 +13,23 @@ export type MmoommPlayCanvasAdapterContext = PlayCanvasHostAdapterContext<HTMLCa
 export type MmoommPlayCanvasAdapterMount = PlayCanvasHostAdapterMount;
 export type MmoommVector3 = PlayCanvasVector3Like;
 export type MmoommCanvasPickResult = CanvasPickResult;
+export type MmoommRuntimeEvent = Readonly<{
+    type: 'mmoomm_structure_placement_updated';
+    payload: MmoommStructurePlacementUpdatedMessage;
+}> | Readonly<{
+    type: 'mmoomm_structure_placements_snapshot';
+    payload: MmoommStructurePlacementSnapshot;
+}> | Readonly<{
+    type: 'mmoomm_ship_integrity_updated';
+    payload: MmoommShipIntegrityUpdatedMessage;
+}> | Readonly<{
+    type: 'mmoomm_logistics_shipment_updated';
+    payload: null;
+}>;
+export type MmoommRuntimeEventType = MmoommRuntimeEvent['type'];
+export type MmoommRuntimeEventPayload<TType extends MmoommRuntimeEventType> = Extract<MmoommRuntimeEvent, {
+    type: TType;
+}>['payload'];
 export interface MmoommPlayCanvasRuntimeOptions {
     applicationId?: string;
     apiBaseUrl: string;

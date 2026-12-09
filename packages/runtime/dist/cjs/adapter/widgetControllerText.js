@@ -8,10 +8,11 @@ const MMOOMM_LOCALIZED_TEXT = {
         ru: 'Ваш корабль синий, янтарное кольцо — станция. Выберите астероид и включите добычный лазер. Для торговли подлетите к станции.'
     },
     'playcanvasCanvas.openEconomy': { en: 'Economy', ru: 'Экономика' },
+    'playcanvasCanvas.gateTravel.open': { en: 'Gate travel', ru: 'Перелёт через врата' },
     'playcanvasCanvas.mining.fire': { en: 'Fire mining laser', ru: 'Огонь добычного лазера' },
     'playcanvasCanvas.mining.needTarget': {
-        en: 'Click an asteroid to target it',
-        ru: 'Кликните по астероиду, чтобы выбрать цель'
+        en: 'Select an asteroid',
+        ru: 'Выберите астероид'
     },
     'playcanvasCanvas.mining.cooldown': { en: 'Laser is recharging', ru: 'Лазер перезаряжается' },
     'playcanvasCanvas.mining.cargo': { en: 'Cargo: {{used}} / {{max}} kg', ru: 'Груз: {{used}} / {{max}} кг' },
@@ -120,7 +121,8 @@ const MMOOMM_LOCALIZED_TEXT = {
         en: 'You do not have permission to trade.',
         ru: 'У вас нет прав на совершение сделок.'
     },
-    'dashboard.widget.economy.quantityLabel': { en: 'Quantity', ru: 'Количество' },
+    'dashboard.widget.economy.sellQuantityLabel': { en: 'Sell quantity', ru: 'Количество для продажи' },
+    'dashboard.widget.economy.buyQuantityLabel': { en: 'Buy quantity', ru: 'Количество для покупки' },
     'dashboard.widget.economy.quantityHelper': {
         en: 'Enter the amount to trade.',
         ru: 'Укажите количество для сделки.'
@@ -139,6 +141,7 @@ const MMOOMM_LOCALIZED_TEXT = {
     'dashboard.widget.economy.operationTypes.sell': { en: 'Sale', ru: 'Продажа' },
     'dashboard.widget.economy.operationTypes.buy': { en: 'Purchase', ru: 'Покупка' },
     'dashboard.widget.economy.operationTypes.mine': { en: 'Mining', ru: 'Добыча' },
+    'dashboard.widget.economy.operationTypes.missionReward': { en: 'Mission reward', ru: 'Награда за миссию' },
     'dashboard.widget.economy.operationTypes.fee': { en: 'Fee', ru: 'Комиссия' },
     'dashboard.widget.economy.nomenclature.ore': { en: 'Ore', ru: 'Руда' },
     'dashboard.widget.economy.nomenclature.fuel': { en: 'Fuel', ru: 'Топливо' },
@@ -286,6 +289,7 @@ const OPERATION_TYPE_KEYS = {
     Sell: 'sell',
     Buy: 'buy',
     Mine: 'mine',
+    MissionReward: 'missionReward',
     Fee: 'fee'
 };
 exports.OPERATION_TYPE_KEYS = OPERATION_TYPE_KEYS;

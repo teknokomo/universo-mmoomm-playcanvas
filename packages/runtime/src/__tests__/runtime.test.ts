@@ -9,14 +9,18 @@ import {
 import { isFiniteMmoommVector3, isMmoommRealtimeMovementEnabled } from '../realtime/contract.js'
 
 describe('MMOOMM runtime contracts', () => {
-  it('validates movement intent sequence numbers without client authority', () => {
-    expect(createMmoommMoveToPointIntent({ x: 1, y: 2, z: 3 }, 7)).toEqual({
+  const credential = { controllerId: 'controller-a', fencingToken: 2 }
+
+  it('validates movement intents with an active server-issued lease and sequence number', () => {
+    expect(createMmoommMoveToPointIntent({ x: 1, y: 2, z: 3 }, 7, credential)).toEqual({
       type: 'move_to_point',
       target: { x: 1, y: 2, z: 3 },
-      seq: 7
+      seq: 7,
+      ...credential
     })
-    expect(() => createMmoommMoveToPointIntent({ x: 1, y: 0, z: 0 }, 0)).toThrow(RangeError)
-    expect(() => createMmoommStopIntent(2147483648)).toThrow(RangeError)
+    expect(() => createMmoommMoveToPointIntent({ x: 1, y: 0, z: 0 }, 0, credential)).toThrow(RangeError)
+    expect(() => createMmoommStopIntent(2147483648, credential)).toThrow(RangeError)
+    expect(() => createMmoommStopIntent(1, { controllerId: '', fencingToken: 1 })).toThrow(TypeError)
   })
 
   it('drops only acknowledged predictions and preserves future inputs', () => {

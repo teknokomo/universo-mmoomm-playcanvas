@@ -1,6 +1,6 @@
 import * as pc from 'playcanvas';
 import { PLAYCANVAS_HOST_CONTRACT_VERSION } from '@teknokomo/platformo-react-contracts/playcanvas/host';
-import { mmoommMovementCommandSchema } from '@teknokomo/mmoomm-contracts/colyseus';
+import { MMOOMM_CONTROL_LEASE_APPLIED_MESSAGE_TYPE, mmoommMovementCommandSchema } from '@teknokomo/mmoomm-contracts/colyseus';
 import { createMmoommMoveToObjectIntent, createMmoommMoveToPointIntent, createMmoommStopIntent } from './movement.js';
 import { FLIGHT_CONTROL_SCRIPT_NAME, FOLLOW_CAMERA_SCRIPT_NAME, getMmoommEntityScriptInstance as getEntityScriptInstance, REMOTE_SHIPS_SCRIPT_NAME } from './scripts.js';
 import { createMmoommScenePicker } from './scenePicker.js';
@@ -10,7 +10,9 @@ import { mountVisualLinkupLabRuntime } from './visualLinkupLab.js';
 import { createMmoommStandardMaterial as createStandardMaterial } from '../playcanvas/engine.js';
 import { isFiniteMmoommVector3 as isFiniteVector3, isMmoommRealtimeMovementEnabled as isRealtimeMovementEnabled } from '../realtime/contract.js';
 import { createMmoommWidgetController } from './widgetController.js';
+import { acknowledgeMmoommControlLeaseHostEvent } from './widgetControlLease.js';
 import { createMmoommSceneObjectEntity } from './sceneEntities.js';
+const MAX_RUNTIME_STRUCTURE_ENTITIES = 500;
 export const createMmoommPlayCanvasAdapter = (options) => ({
     contractVersion: PLAYCANVAS_HOST_CONTRACT_VERSION,
     mount(context) {
@@ -18,6 +20,7 @@ export const createMmoommPlayCanvasAdapter = (options) => ({
         const { canvas } = context;
         let disposed = false;
         const entities = new Map();
+        const structureEntities = new Map();
         const localShipIdRef = { current: null };
         const intentSeqRef = { current: 0 };
         const predictionQueueRef = { current: [] };
@@ -106,6 +109,14 @@ export const createMmoommPlayCanvasAdapter = (options) => ({
             resolveFlightControl,
             resolveCanvasRay
         });
+        const controlCanvas = canvas;
+        const previousPickAt = controlCanvas.__playcanvasPickAt;
+        const previousPickAsteroid = controlCanvas.__playcanvasPickAsteroid;
+        const pickAtHook = (clientX, clientY, includePlane) => pickAt(clientX, clientY, includePlane);
+        const pickAsteroidHook = (clientX, clientY) => mining.pickAsteroidAt(clientX, clientY);
+        controlCanvas.__playcanvasPickAt = pickAtHook;
+        controlCanvas.__playcanvasPickAsteroid = pickAsteroidHook;
+        let getControlCredential = () => null;
         // PlayCanvas invokes update/postUpdate on manifest-attached scripts;
         // the widget only projects room/camera state into HUD markers and
         // animates the mining effects here.
@@ -152,6 +163,9 @@ export const createMmoommPlayCanvasAdapter = (options) => ({
             if (!room || !localShipIdRef.current || !isRealtimeMovementEnabled(currentRealtimeStatus, canControlScene)) {
                 return null;
             }
+            const controlCredential = getControlCredential();
+            if (!controlCredential)
+                return null;
             const sequence = intentSeqRef.current + 1;
             if (!Number.isInteger(sequence) || sequence <= 0 || sequence > 2147483647) {
                 return null;
@@ -162,14 +176,14 @@ export const createMmoommPlayCanvasAdapter = (options) => ({
             let predictionTarget = null;
             let sentIntent;
             if (intent.type === 'stop') {
-                sentIntent = createMmoommStopIntent(sequence);
+                sentIntent = createMmoommStopIntent(sequence, controlCredential);
             }
             else if (intent.type === 'move_to_object') {
                 const objectId = intent.objectId.trim();
                 if (!objectId || objectId.length > 128) {
                     return null;
                 }
-                sentIntent = createMmoommMoveToObjectIntent(objectId, sequence);
+                sentIntent = createMmoommMoveToObjectIntent(objectId, sequence, controlCredential);
                 const object = sceneObjects.find((item) => item.id === objectId);
                 predictionTarget = object?.position ?? null;
             }
@@ -178,7 +192,7 @@ export const createMmoommPlayCanvasAdapter = (options) => ({
                     return null;
                 }
                 const target = { x: intent.target.x, y: intent.target.y, z: intent.target.z };
-                sentIntent = createMmoommMoveToPointIntent(target, sequence);
+                sentIntent = createMmoommMoveToPointIntent(target, sequence, controlCredential);
                 predictionTarget = target;
             }
             try {
@@ -267,6 +281,7 @@ export const createMmoommPlayCanvasAdapter = (options) => ({
         const widgetController = createMmoommWidgetController({
             runtimeAccessMode: options.runtimeAccessMode,
             ...(options.applicationId !== undefined ? { applicationId: options.applicationId } : {}),
+            ...(options.widgetId !== undefined ? { widgetId: options.widgetId } : {}),
             ...(options.currentWorkspaceId !== undefined ? { currentWorkspaceId: options.currentWorkspaceId } : {}),
             canControlScene,
             sceneObjects,
@@ -284,6 +299,103 @@ export const createMmoommPlayCanvasAdapter = (options) => ({
             cameraDrag: handleCameraDrag,
             pickAt
         });
+        getControlCredential = widgetController.getControlCredential;
+        let realtimeForLeaseEvents = null;
+        let controlLeaseAckRoom = null;
+        let disposeControlLeaseAckListener = null;
+        let structureSnapshotRevision = -1;
+        const pendingStructurePlacements = new Map();
+        const upsertStructurePlacement = (placement) => {
+            const position = {
+                x: placement.position.x / 1000,
+                y: placement.position.y / 1000,
+                z: placement.position.z / 1000
+            };
+            if (![position.x, position.y, position.z].every((coordinate) => Number.isFinite(coordinate) && Math.abs(coordinate) <= 100_000)) {
+                return;
+            }
+            const diameter = (placement.collisionRadiusMm / 1000) * 2;
+            if (!Number.isFinite(diameter) || diameter <= 0)
+                return;
+            let entity = structureEntities.get(placement.placementId);
+            if (!entity && structureEntities.size >= MAX_RUNTIME_STRUCTURE_ENTITIES)
+                return;
+            const sceneObject = {
+                id: `mmoomm-structure-${placement.placementId}`,
+                role: 'mesh',
+                position,
+                scale: { x: diameter, y: diameter, z: diameter },
+                selectable: false
+            };
+            if (!entity) {
+                entity = createMmoommSceneObjectEntity(sceneObject, 'generic', materials);
+                app.root.addChild(entity);
+                structureEntities.set(placement.placementId, entity);
+            }
+            else {
+                entity.setLocalPosition(position.x, position.y, position.z);
+                entity.setLocalScale(diameter, diameter, diameter);
+            }
+        };
+        const applyStructureSnapshot = (snapshot) => {
+            if (disposed ||
+                !Number.isSafeInteger(snapshot.revision) ||
+                snapshot.revision < 0 ||
+                snapshot.revision < structureSnapshotRevision ||
+                !Array.isArray(snapshot.placements) ||
+                snapshot.placements.length > MAX_RUNTIME_STRUCTURE_ENTITIES) {
+                return;
+            }
+            const snapshotIds = new Set();
+            for (const placement of snapshot.placements) {
+                const coordinates = [placement.position.x, placement.position.y, placement.position.z];
+                if (typeof placement.placementId !== 'string' ||
+                    placement.placementId.length !== 36 ||
+                    snapshotIds.has(placement.placementId) ||
+                    !coordinates.every((coordinate) => Number.isSafeInteger(coordinate) && Math.abs(coordinate) <= 1_000_000_000) ||
+                    !Number.isSafeInteger(placement.collisionRadiusMm) ||
+                    placement.collisionRadiusMm < 1 ||
+                    placement.collisionRadiusMm > 1_000_000) {
+                    return;
+                }
+                snapshotIds.add(placement.placementId);
+            }
+            for (const [placementId, entity] of structureEntities) {
+                if (snapshotIds.has(placementId))
+                    continue;
+                entity.destroy();
+                structureEntities.delete(placementId);
+            }
+            for (const placement of snapshot.placements)
+                upsertStructurePlacement(placement);
+            for (const revision of pendingStructurePlacements.keys()) {
+                if (revision <= snapshot.revision)
+                    pendingStructurePlacements.delete(revision);
+            }
+            for (const [revision, placement] of [...pendingStructurePlacements].sort(([left], [right]) => left - right)) {
+                if (revision > snapshot.revision)
+                    upsertStructurePlacement(placement);
+            }
+            structureSnapshotRevision = snapshot.revision;
+        };
+        const unsubscribeStructureSnapshot = widgetController.subscribeMmoommRuntimeEvent('mmoomm_structure_placements_snapshot', applyStructureSnapshot);
+        const bindControlLeaseAckListener = () => {
+            if (disposed)
+                return;
+            const room = realtimeForLeaseEvents?.getRoom();
+            if (!room || controlLeaseAckRoom === room)
+                return;
+            disposeControlLeaseAckListener?.();
+            const roomForAcknowledgements = room;
+            const onMessage = room.onMessage;
+            const unsubscribe = onMessage?.call(room, MMOOMM_CONTROL_LEASE_APPLIED_MESSAGE_TYPE, (payload) => {
+                if (disposed || realtimeForLeaseEvents?.getRoom() !== roomForAcknowledgements)
+                    return;
+                acknowledgeMmoommControlLeaseHostEvent(payload);
+            });
+            controlLeaseAckRoom = room;
+            disposeControlLeaseAckListener = typeof unsubscribe === 'function' ? unsubscribe : null;
+        };
         const realtime = connectMmoommRealtime({
             ...(options.applicationId !== undefined ? { applicationId: options.applicationId } : {}),
             apiBaseUrl: options.apiBaseUrl,
@@ -313,9 +425,26 @@ export const createMmoommPlayCanvasAdapter = (options) => ({
             },
             onLocalShipAssigned: (assigned) => {
                 widgetController.setLocalShipAssigned(assigned);
+                if (assigned)
+                    bindControlLeaseAckListener();
                 options.onLocalShipAssigned?.(assigned);
+            },
+            onStructurePlacementUpdated: (event) => {
+                widgetController.publishMmoommRuntimeEvent({ type: 'mmoomm_structure_placement_updated', payload: event });
+                const revision = event.revision;
+                if (!Number.isSafeInteger(revision) || revision <= structureSnapshotRevision)
+                    return;
+                pendingStructurePlacements.set(revision, event.placement);
+                upsertStructurePlacement(event.placement);
+            },
+            onShipIntegrityUpdated: (event) => {
+                widgetController.publishMmoommRuntimeEvent({ type: 'mmoomm_ship_integrity_updated', payload: event });
+            },
+            onLogisticsShipmentUpdated: () => {
+                widgetController.publishMmoommRuntimeEvent({ type: 'mmoomm_logistics_shipment_updated', payload: null });
             }
         });
+        realtimeForLeaseEvents = realtime;
         const hostBridge = {
             sendMessage,
             pickAt,
@@ -325,7 +454,10 @@ export const createMmoommPlayCanvasAdapter = (options) => ({
             entities,
             hostBridge,
             widgetController,
-            ready: realtime.ready.then(() => widgetController.start()),
+            ready: realtime.ready.then(() => {
+                bindControlLeaseAckListener();
+                widgetController.start();
+            }),
             onCameraControl: handleCameraControl,
             onCameraDrag: handleCameraDrag,
             onWheelZoom: (direction) => resolveFollowCameraApi()?.zoomBy(direction === 'in' ? -12 : 12),
@@ -334,9 +466,29 @@ export const createMmoommPlayCanvasAdapter = (options) => ({
                 if (disposed)
                     return;
                 disposed = true;
+                unsubscribeStructureSnapshot();
                 widgetController.dispose();
+                disposeControlLeaseAckListener?.();
+                disposeControlLeaseAckListener = null;
+                controlLeaseAckRoom = null;
                 realtime.dispose();
                 mining.dispose();
+                for (const entity of structureEntities.values())
+                    entity.destroy();
+                structureEntities.clear();
+                pendingStructurePlacements.clear();
+                if (controlCanvas.__playcanvasPickAt === pickAtHook) {
+                    if (previousPickAt)
+                        controlCanvas.__playcanvasPickAt = previousPickAt;
+                    else
+                        delete controlCanvas.__playcanvasPickAt;
+                }
+                if (controlCanvas.__playcanvasPickAsteroid === pickAsteroidHook) {
+                    if (previousPickAsteroid)
+                        controlCanvas.__playcanvasPickAsteroid = previousPickAsteroid;
+                    else
+                        delete controlCanvas.__playcanvasPickAsteroid;
+                }
                 materials.ship.destroy();
                 materials.shipAccent.destroy();
                 materials.station.destroy();

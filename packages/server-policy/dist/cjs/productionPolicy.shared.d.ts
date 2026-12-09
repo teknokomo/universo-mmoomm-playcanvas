@@ -1,0 +1,33 @@
+import { type MmoommProductionFailureCode, type MmoommProductionJob, type MmoommProductionOperation, type MmoommProductionPlan, type MmoommProductionQuantity, type MmoommProductionRecipeSnapshot, type MmoommProductionSnapshot, type MmoommProductionState, type ResourceKey } from './productionPolicy.types';
+export declare const EMPTY_COMMANDS: readonly [];
+export declare const compareText: (left: string, right: string) => number;
+export declare const isRecord: (value: unknown) => value is Record<string, unknown>;
+export declare const hasOnlyKeys: (value: Record<string, unknown>, keys: readonly string[]) => boolean;
+export declare const isIdentifier: (value: unknown) => value is string;
+export declare const isUuidV7: (value: unknown) => value is string;
+export declare const isSafeQuantity: (value: unknown, allowZero: boolean) => value is number;
+export declare const isTimestamp: (value: unknown) => value is number;
+export declare const resourceKey: (itemId: string, unitId: string) => ResourceKey;
+export declare const resourceField: (value: unknown) => string;
+export declare const sortByField: <T>(values: readonly T[], field: string) => T[];
+export declare const sortByResource: (values: readonly MmoommProductionQuantity[]) => MmoommProductionQuantity[];
+export declare const addExact: (left: number, right: number) => number | null;
+export declare const multiplyExact: (left: number, right: number) => number | null;
+export declare const sortedLines: (lines: readonly MmoommProductionQuantity[]) => readonly MmoommProductionQuantity[];
+export declare const freezePlan: (plan: MmoommProductionPlan) => MmoommProductionPlan;
+export declare const freezeRecipe: (recipe: MmoommProductionRecipeSnapshot) => MmoommProductionRecipeSnapshot;
+export declare const freezeJob: (job: MmoommProductionJob) => MmoommProductionJob;
+export declare const freezeOperation: (operation: MmoommProductionOperation) => MmoommProductionOperation;
+export declare const freezeState: (state: MmoommProductionState) => MmoommProductionState;
+/** Creates a detached immutable snapshot; transitions still validate host-provided snapshots before using them. */
+export declare const createMmoommProductionState: (snapshot: MmoommProductionSnapshot) => MmoommProductionState;
+export declare const isQuantityLine: (value: unknown, allowZero: boolean) => value is MmoommProductionQuantity;
+export declare const registerUnit: (units: Map<string, string>, itemId: string, unitId: string) => boolean;
+export declare const validateLines: (value: unknown, allowZero: boolean, units: Map<string, string>, rejectDuplicates: boolean) => MmoommProductionFailureCode | null;
+export declare const isActiveJob: (job: MmoommProductionJob) => boolean;
+export declare const addToMap: (values: Map<ResourceKey, number>, key: ResourceKey, amount: number) => boolean;
+export declare const linesFromMap: (values: Map<ResourceKey, number>) => readonly MmoommProductionQuantity[];
+export declare const sameLines: (left: readonly MmoommProductionQuantity[], right: readonly MmoommProductionQuantity[]) => boolean;
+export declare const quantityMap: (lines: readonly MmoommProductionQuantity[]) => Map<ResourceKey, number>;
+export declare const updateInventory: (inventory: readonly MmoommProductionQuantity[], lines: readonly MmoommProductionQuantity[], direction: 1 | -1) => readonly MmoommProductionQuantity[] | null;
+//# sourceMappingURL=productionPolicy.shared.d.ts.map

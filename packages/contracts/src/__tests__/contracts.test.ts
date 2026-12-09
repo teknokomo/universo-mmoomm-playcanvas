@@ -30,13 +30,18 @@ const uuidV7 = '019f47f2-5c42-7c9a-8f11-9f64a8c2d913'
 describe('MMOOMM product contracts', () => {
   it('validates product-owned movement commands and sequenced intents strictly', () => {
     const command = { type: 'move_to_point', target: { x: 1, y: 0, z: -1 } }
+    const control = { controllerId: '019f47f2-5c42-7c9a-8f11-9f64a8c2d913', fencingToken: 1 }
     expect(mmoommMovementCommandSchema.safeParse(command).success).toBe(true)
-    expect(mmoommMovementIntentSchema.safeParse({ ...command, seq: 1 }).success).toBe(true)
+    expect(mmoommMovementIntentSchema.safeParse({ ...command, ...control, seq: 1 }).success).toBe(true)
+    expect(mmoommMovementIntentSchema.safeParse({ ...command, seq: 1 }).success).toBe(false)
     expect(mmoommMovementCommandSchema.safeParse({ type: 'stop', seq: 1 }).success).toBe(false)
     expect(mmoommMovementCommandSchema.safeParse({ type: 'move_to_point', target: { x: Infinity, y: 0, z: 0 } }).success).toBe(false)
     expect(mmoommMovementCommandSchema.safeParse({ type: 'move_to_object', objectId: '  ' }).success).toBe(false)
-    expect(mmoommMovementIntentSchema.safeParse({ type: 'stop', seq: 0 }).success).toBe(false)
-    expect(mmoommMovementIntentSchema.safeParse({ type: 'stop', seq: 1, userId: 'spoofed' }).success).toBe(false)
+    expect(mmoommMovementIntentSchema.safeParse({ type: 'stop', ...control, seq: 0 }).success).toBe(false)
+    expect(mmoommMovementIntentSchema.safeParse({ type: 'stop', ...control, seq: 1, userId: 'spoofed' }).success).toBe(false)
+    expect(mmoommMovementIntentSchema.safeParse({ type: 'stop', controllerId: 'controller-a', fencingToken: 0, seq: 1 }).success).toBe(
+      false
+    )
   })
 
   it('accepts only UUID v7 identifiers', () => {
@@ -287,6 +292,7 @@ describe('MMOOMM product contracts', () => {
   })
 
   it('rejects incompatible protocol and schema handshakes before joining', () => {
+    expect(MMOOMM_PROTOCOL_VERSION).toBe(2)
     const handshake = {
       protocolVersion: MMOOMM_PROTOCOL_VERSION,
       schemaFingerprint: MMOOMM_SCHEMA_FINGERPRINT,
@@ -294,12 +300,38 @@ describe('MMOOMM product contracts', () => {
       workspaceId: 'workspace',
       productVersion: '0.1.0'
     }
-    expect(() =>
-      assertMmoommCompatibleHandshake(handshake, {
-        protocolVersion: MMOOMM_PROTOCOL_VERSION,
-        schemaFingerprint: MMOOMM_SCHEMA_FINGERPRINT
-      })
-    ).not.toThrow()
+    const expected = {
+      protocolVersion: MMOOMM_PROTOCOL_VERSION,
+      schemaFingerprint: MMOOMM_SCHEMA_FINGERPRINT
+    }
+    expect(() => assertMmoommCompatibleHandshake(handshake, expected)).not.toThrow()
+
+    const malformedEnvelopes: unknown[] = [
+      { ...handshake, unexpected: true },
+      { ...handshake, workspaceId: undefined },
+      { ...handshake, applicationId: '' },
+      []
+    ]
+    for (const candidate of malformedEnvelopes) {
+      let envelopeError: unknown
+      try {
+        assertMmoommCompatibleHandshake(candidate, expected)
+      } catch (error) {
+        envelopeError = error
+      }
+      expect(envelopeError).toBeInstanceOf(MmoommCompatibilityError)
+      expect(envelopeError).toMatchObject({ code: 'MMOOMM_PROTOCOL_MISMATCH' })
+    }
+
+    let versionOneError: unknown
+    try {
+      assertMmoommCompatibleHandshake({ ...handshake, protocolVersion: 1 }, expected)
+    } catch (error) {
+      versionOneError = error
+    }
+    expect(versionOneError).toBeInstanceOf(MmoommCompatibilityError)
+    expect(versionOneError).toMatchObject({ code: 'MMOOMM_PROTOCOL_MISMATCH' })
+
     expect(() =>
       assertMmoommCompatibleHandshake(handshake, {
         protocolVersion: MMOOMM_PROTOCOL_VERSION,

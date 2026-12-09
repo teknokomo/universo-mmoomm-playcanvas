@@ -9,10 +9,11 @@ Platformo остаётся backend/application host для идентичнос�
 - `packages/contracts` — продуктовые HTTP, authoring-bundle, Visual Linkup, Colyseus protocol и Schema контракты.
 - `packages/authoring` — каноническая модель metahub/application, проекты Editor, сцены и ESM scripts.
 - `packages/runtime` — продуктовый PlayCanvas/Colyseus client runtime и typed widget adapter.
-- `packages/server-policy` — авторитетные economy, mining и room policy.
+- `packages/mmoomm-browser-ui` — самостоятельный PCUI-интерфейс MMOOMM, который хост монтирует в полноэкранное приложение.
+- `packages/server-policy` — авторитетные правила экономики, навигации, производства, удалённых фабрик, миссий, организаций и мира.
 - `tools/bundle` — детерминированные authoring-bundle, ограниченный ZIP transport и declarative generator-plan CLI.
 - `tools/write-back` — anchored repository stage/apply с durable recovery.
-- `docs` — продуктовая документация EN/RU.
+- `docs` — [Сценарии MMOOMM MVP Plus](docs/ru/product/mmoomm-mvp-plus.md) и синхронизированная продуктовая документация EN/RU.
 
 ## Разработка
 

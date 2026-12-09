@@ -31,6 +31,8 @@ type RoomState = { ships: Map<string, Ship> }
 
 type RoomCallbacks = {
   localShipAssigned?: (payload: unknown) => void
+  gateTransferHandoff?: (payload: unknown) => void
+  messages: Map<string, (payload: unknown) => void>
   stateChange?: (state: RoomState) => void
   drop?: () => void
   reconnect?: () => void
@@ -38,7 +40,7 @@ type RoomCallbacks = {
 }
 
 const createRoom = () => {
-  const callbacks: RoomCallbacks = {}
+  const callbacks: RoomCallbacks = { messages: new Map() }
   const state: RoomState = {
     ships: new Map([
       [
@@ -57,9 +59,13 @@ const createRoom = () => {
     state,
     reconnection: {} as Record<string, unknown>,
     send: vi.fn(),
-    leave: vi.fn().mockResolvedValue(undefined),
-    onMessage: vi.fn((_type: string, callback: (payload: unknown) => void) => {
-      callbacks.localShipAssigned = callback
+    leave: vi.fn(async () => {
+      callbacks.leave?.(1000)
+    }),
+    onMessage: vi.fn((type: string, callback: (payload: unknown) => void) => {
+      callbacks.messages.set(type, callback)
+      if (type === 'local_ship_assigned') callbacks.localShipAssigned = callback
+      if (type === 'gate_transfer_handoff') callbacks.gateTransferHandoff = callback
     }),
     onStateChange: vi.fn((callback: (nextState: RoomState) => void) => {
       callbacks.stateChange = callback
@@ -187,6 +193,108 @@ describe('connectMmoommRealtime', () => {
     connection.dispose()
     expect(room.leave).toHaveBeenCalledExactlyOnceWith(true)
     expect(connection.getRoom()).toBeNull()
+  })
+
+  it('strictly forwards committed placement and owner ship-integrity events from the existing room', async () => {
+    const { room, callbacks } = createRoom()
+    joinOrCreateMock.mockResolvedValue(room)
+    const placements: unknown[] = []
+    const integrity: unknown[] = []
+    const logisticsShipmentUpdates = vi.fn()
+    const { options } = createOptions({
+      onStructurePlacementUpdated: (event) => placements.push(event),
+      onShipIntegrityUpdated: (event) => integrity.push(event),
+      onLogisticsShipmentUpdated: logisticsShipmentUpdates
+    })
+    const connection = connectMmoommRealtime(options)
+    await connection.ready
+
+    const placementMessage = {
+      operationId: '019f47f2-5c42-7c9a-8f11-9f64a8c2d913',
+      revision: 1,
+      placement: {
+        placementId: '019f47f2-5c42-7c9a-8f11-9f64a8c2d914',
+        blueprintCode: 'orbital-factory',
+        zoneCode: 'orbital-sol',
+        position: { x: 1200, y: 0, z: -3000 },
+        collisionRadiusMm: 500,
+        placedAtMs: 1_000
+      }
+    }
+    callbacks.messages.get('mmoomm_structure_placement_updated')?.(placementMessage)
+    callbacks.messages.get('mmoomm_structure_placement_updated')?.({
+      ...placementMessage,
+      ownerUserId: '019f47f2-5c42-7c9a-8f11-9f64a8c2d915'
+    })
+    callbacks.messages.get('mmoomm_ship_integrity_updated')?.({
+      operationId: '019f47f2-5c42-7c9a-8f11-9f64a8c2d916',
+      shipId: '019f47f2-5c42-7c9a-8f11-9f64a8c2d917',
+      revision: 2,
+      integrity: 75,
+      maxIntegrity: 100,
+      disabled: false
+    })
+    callbacks.messages.get('mmoomm_ship_integrity_updated')?.({
+      operationId: '019f47f2-5c42-7c9a-8f11-9f64a8c2d918',
+      shipId: '019f47f2-5c42-7c9a-8f11-9f64a8c2d917',
+      revision: 3,
+      integrity: 0,
+      maxIntegrity: 100,
+      disabled: false
+    })
+    const logisticsUpdate = {
+      operationId: '019f47f2-5c42-7c9a-8f11-9f64a8c2d919',
+      shipmentId: '019f47f2-5c42-7c9a-8f11-9f64a8c2d920',
+      revision: 4,
+      status: 'in_transit'
+    }
+    callbacks.messages.get('mmoomm_logistics_shipment_updated')?.(logisticsUpdate)
+
+    expect(placements).toEqual([placementMessage])
+    expect(integrity).toHaveLength(1)
+    expect(integrity[0]).toMatchObject({ integrity: 75, maxIntegrity: 100, disabled: false })
+    expect(logisticsShipmentUpdates).toHaveBeenCalledOnce()
+    expect(room.onMessage).toHaveBeenCalledWith('mmoomm_structure_placement_updated', expect.any(Function))
+    expect(room.onMessage).toHaveBeenCalledWith('mmoomm_ship_integrity_updated', expect.any(Function))
+    expect(room.onMessage).toHaveBeenCalledWith('mmoomm_logistics_shipment_updated', expect.any(Function))
+    connection.dispose()
+    callbacks.messages.get('mmoomm_logistics_shipment_updated')?.(logisticsUpdate)
+    expect(logisticsShipmentUpdates).toHaveBeenCalledOnce()
+  })
+
+  it('rejoins under fresh host scope after a validated gate handoff without sending a world ID', async () => {
+    const source = createRoom()
+    const destination = createRoom()
+    joinOrCreateMock.mockResolvedValueOnce(source.room).mockResolvedValueOnce(destination.room)
+    const { options, statuses } = createOptions()
+    options.intentSeqRef.current = 28
+    const connection = connectMmoommRealtime(options)
+    await connection.ready
+
+    source.callbacks.gateTransferHandoff?.({ transferId: 'invalid' })
+    expect(joinOrCreateMock).toHaveBeenCalledTimes(1)
+
+    source.callbacks.gateTransferHandoff?.({
+      transferId: '019ccefc-2f7b-7b36-82f4-85cdb1320010'
+    })
+    source.callbacks.gateTransferHandoff?.({
+      transferId: '019ccefc-2f7b-7b36-82f4-85cdb1320010'
+    })
+
+    await vi.waitFor(() => expect(connection.getRoom()).toBe(destination.room))
+    expect(joinOrCreateMock).toHaveBeenCalledTimes(2)
+    expect(joinOrCreateMock.mock.calls[1]?.[0]).toBe('fixed_tick_scene')
+    expect(joinOrCreateMock.mock.calls[1]?.[1]).not.toHaveProperty('roomPartitionId')
+    expect(joinOrCreateMock.mock.calls[1]?.[1]).not.toHaveProperty('scopeId')
+    expect(joinOrCreateMock.mock.calls[1]?.[1]).not.toHaveProperty('worldId')
+    expect(source.room.send).toHaveBeenCalledWith('gate_transfer_handoff_ack', {
+      transferId: '019ccefc-2f7b-7b36-82f4-85cdb1320010'
+    })
+    expect(source.room.leave).toHaveBeenCalledWith(true)
+    expect(destination.room.send).toHaveBeenCalledWith('identify_local_ship', {})
+    expect(options.intentSeqRef.current).toBe(0)
+    expect(statuses.at(-1)).toBe('connected')
+    connection.dispose()
   })
 
   it('leaves a room that resolves after the connection has been disposed', async () => {

@@ -1,5 +1,6 @@
 import type { EconomyAsteroidState, EconomyErrorCode, EconomyMiningChunk } from '@teknokomo/mmoomm-contracts'
 import { computeMiningChunks, type MiningChunkBounds } from '../mining/miningChunks'
+import type { MmoommPilotSkillEffects } from '../pilotSkillsPolicy'
 import { distance3D, type MmoommPosition } from './geometry'
 import { policyFailure, policySuccess, type EconomyPolicyResult } from './types'
 
@@ -53,6 +54,7 @@ export type MiningFirePolicyInput = Readonly<{
   cargoUsedKg: number
   cargoCapacityKg: number
   random: () => number
+  pilotSkillEffects?: Pick<MmoommPilotSkillEffects, 'miningYieldBonusBps'>
 }>
 
 export const roundMmoommMiningMass = (value: number): number => Math.round(value * 10) / 10
@@ -115,13 +117,16 @@ export const isMiningCooldownActive = (lastMinedAtMs: number | null, nowMs: numb
 
 const resolveChunkBounds = (
   asteroid: MiningPolicyAsteroid,
-  config: MiningPolicyConfig
+  config: MiningPolicyConfig,
+  miningYieldBonusBps: number
 ): EconomyPolicyResult<MiningChunkBounds, 'MINING_POSTING_FAILED'> => {
+  const multiplier = (10_000 + miningYieldBonusBps) / 10_000
+  const scaleMass = (value: number): number => (miningYieldBonusBps === 0 ? value : roundMmoommMiningMass(value * multiplier))
   const bounds = {
     chunksPerHitMin: config.chunksPerHitMin,
     chunksPerHitMax: config.chunksPerHitMax,
-    chunkMassMinKg: asteroid.chunkMinKg ?? config.chunkMassMinKg,
-    chunkMassMaxKg: asteroid.chunkMaxKg ?? config.chunkMassMaxKg,
+    chunkMassMinKg: scaleMass(asteroid.chunkMinKg ?? config.chunkMassMinKg),
+    chunkMassMaxKg: scaleMass(asteroid.chunkMaxKg ?? config.chunkMassMaxKg),
     chunkMassSkew: config.chunkMassSkew
   }
   if (
@@ -154,7 +159,10 @@ export const evaluateMmoommMiningFire = (input: MiningFirePolicyInput): EconomyP
     return policyFailure('MINING_COOLDOWN')
   }
 
-  const boundsResult = resolveChunkBounds(asteroid, input.config)
+  const miningYieldBonusBps = input.pilotSkillEffects?.miningYieldBonusBps ?? 0
+  if (!Number.isSafeInteger(miningYieldBonusBps) || miningYieldBonusBps < 0 || miningYieldBonusBps > 10_000)
+    return policyFailure('MINING_POSTING_FAILED')
+  const boundsResult = resolveChunkBounds(asteroid, input.config, miningYieldBonusBps)
   if (!boundsResult.ok) return boundsResult
   const capacityLeftKg = Math.floor((input.cargoCapacityKg - input.cargoUsedKg) * 10) / 10
   const chunkResult = computeMiningChunks(input.random, boundsResult.value, asteroid.remainingQuantityKg, capacityLeftKg)

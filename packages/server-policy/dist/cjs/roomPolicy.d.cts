@@ -3,9 +3,12 @@ export type { MmoommAabbBox, MmoommFixedTickMovementOptions, MmoommFixedTickMove
 export type { MmoommMovementCommand, MmoommMovementIntent } from '@teknokomo/mmoomm-contracts/colyseus';
 export type { MmoommRoomState } from './roomSchema';
 export type { PlayCanvasRuntimeRoomCapabilities, PlayCanvasRuntimeRoomClient, PlayCanvasRuntimeRoomContext, PlayCanvasRuntimeRoomIdentityResolver, PlayCanvasRuntimeRoomPolicy } from './roomContractSeam';
+type MmoommRoomPolicyWithHostEvents = PlayCanvasRuntimeRoomPolicy & {
+    onHostEvent(event: unknown, trustedActorId?: string): void;
+};
 /** Builds the complete MMOOMM room behavior using only the neutral host contract. */
-export declare const createMmoommRoomPolicy: (context: PlayCanvasRuntimeRoomContext, capabilities: PlayCanvasRuntimeRoomCapabilities) => PlayCanvasRuntimeRoomPolicy;
-export declare const createRoomPolicy: (context: PlayCanvasRuntimeRoomContext, capabilities: PlayCanvasRuntimeRoomCapabilities) => PlayCanvasRuntimeRoomPolicy;
+export declare const createMmoommRoomPolicy: (context: PlayCanvasRuntimeRoomContext, capabilities: PlayCanvasRuntimeRoomCapabilities) => MmoommRoomPolicyWithHostEvents;
+export declare const createRoomPolicy: (context: PlayCanvasRuntimeRoomContext, capabilities: PlayCanvasRuntimeRoomCapabilities) => MmoommRoomPolicyWithHostEvents;
 /** Preserves MMOOMM room sharing while excluding volatile asteroid collider state from identity. */
 export declare const resolveRoomIdentityConfiguration: (productConfiguration: unknown) => unknown;
 //# sourceMappingURL=roomPolicy.d.ts.map

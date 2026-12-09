@@ -59,12 +59,14 @@ const isMiningCooldownActive = (lastMinedAtMs, nowMs, cooldownMs) => {
     return lastMinedAtMs > nowMs - cooldownMs;
 };
 exports.isMiningCooldownActive = isMiningCooldownActive;
-const resolveChunkBounds = (asteroid, config) => {
+const resolveChunkBounds = (asteroid, config, miningYieldBonusBps) => {
+    const multiplier = (10_000 + miningYieldBonusBps) / 10_000;
+    const scaleMass = (value) => (miningYieldBonusBps === 0 ? value : (0, exports.roundMmoommMiningMass)(value * multiplier));
     const bounds = {
         chunksPerHitMin: config.chunksPerHitMin,
         chunksPerHitMax: config.chunksPerHitMax,
-        chunkMassMinKg: asteroid.chunkMinKg ?? config.chunkMassMinKg,
-        chunkMassMaxKg: asteroid.chunkMaxKg ?? config.chunkMassMaxKg,
+        chunkMassMinKg: scaleMass(asteroid.chunkMinKg ?? config.chunkMassMinKg),
+        chunkMassMaxKg: scaleMass(asteroid.chunkMaxKg ?? config.chunkMassMaxKg),
         chunkMassSkew: config.chunkMassSkew
     };
     if (!Number.isFinite(bounds.chunkMassMinKg) ||
@@ -96,7 +98,10 @@ const evaluateMmoommMiningFire = (input) => {
     if ((0, exports.isMiningCooldownActive)(input.lastMinedAtMs, input.nowMs, input.config.miningCooldownMs)) {
         return (0, types_1.policyFailure)('MINING_COOLDOWN');
     }
-    const boundsResult = resolveChunkBounds(asteroid, input.config);
+    const miningYieldBonusBps = input.pilotSkillEffects?.miningYieldBonusBps ?? 0;
+    if (!Number.isSafeInteger(miningYieldBonusBps) || miningYieldBonusBps < 0 || miningYieldBonusBps > 10_000)
+        return (0, types_1.policyFailure)('MINING_POSTING_FAILED');
+    const boundsResult = resolveChunkBounds(asteroid, input.config, miningYieldBonusBps);
     if (!boundsResult.ok)
         return boundsResult;
     const capacityLeftKg = Math.floor((input.cargoCapacityKg - input.cargoUsedKg) * 10) / 10;

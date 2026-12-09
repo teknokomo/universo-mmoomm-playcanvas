@@ -1,5 +1,6 @@
 import type { EconomyAsteroidState, EconomyErrorCode, EconomyMiningChunk } from '@teknokomo/mmoomm-contracts';
 import { type MiningChunkBounds } from '../mining/miningChunks.d.ts';
+import type { MmoommPilotSkillEffects } from '../pilotSkillsPolicy.d.ts';
 import { type MmoommPosition } from './geometry.d.ts';
 import { type EconomyPolicyResult } from './types.d.ts';
 export type MiningPolicyConfig = MiningChunkBounds & Readonly<{
@@ -36,6 +37,7 @@ export type MiningFirePolicyInput = Readonly<{
     cargoUsedKg: number;
     cargoCapacityKg: number;
     random: () => number;
+    pilotSkillEffects?: Pick<MmoommPilotSkillEffects, 'miningYieldBonusBps'>;
 }>;
 export declare const roundMmoommMiningMass: (value: number) => number;
 /** Checks authored mining constants before they reach the chunk generator. */

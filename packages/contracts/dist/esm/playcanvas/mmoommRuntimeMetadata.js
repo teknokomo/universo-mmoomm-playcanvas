@@ -19725,6 +19725,13 @@ function date4(params) {
 var MMOOMM_PRODUCT_ID = "universo-mmoomm";
 var MMOOMM_SCHEMA_DESCRIPTOR = "fixed-tick-scene:v1:ships.map<ship>{shipId:string,displayName:string,connected:boolean,currentCommand:string,currentCommandObjectId:string,lastProcessedInputSeq:number,lastServerTick:number,position:vector3,velocity:vector3,heading:vector3,target:vector3,hasTarget:boolean,speed:number};serverTick:number";
 var MMOOMM_SCHEMA_FINGERPRINT = `mmoomm:${MMOOMM_SCHEMA_DESCRIPTOR}`;
+var mmoommRoomHandshakeEnvelopeSchema = external_exports.object({
+  protocolVersion: external_exports.number().int(),
+  schemaFingerprint: external_exports.string().min(1),
+  applicationId: external_exports.string().min(1),
+  workspaceId: external_exports.string().min(1),
+  productVersion: external_exports.string().min(1)
+}).strict();
 
 // dist/esm/playcanvas/mmoommRuntimeMetadata.js
 var MMOOMM_VISUAL_LAB_MAX_OBJECTS = 128;

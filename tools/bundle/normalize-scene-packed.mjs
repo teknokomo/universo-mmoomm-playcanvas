@@ -1,6 +1,7 @@
-const volatileTimestampKeys = new Set(['createdAt', 'updatedAt'])
-const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
-const stableEntityId = (name) => {
+// packages/authoring/src/generator/normalize-scene.ts
+var volatileTimestampKeys = /* @__PURE__ */ new Set(['createdAt', 'updatedAt'])
+var isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
+var stableEntityId = (name) => {
   const slug = name
     .normalize('NFKD')
     .replace(/[\u0300-\u036f]/gu, '')
@@ -10,25 +11,19 @@ const stableEntityId = (name) => {
   if (!slug) throw new Error('MMOOMM scene entity name must produce a stable non-empty id')
   return slug
 }
-const requireEntity = (value, index) => {
+var requireEntity = (value, index) => {
   if (!isObject(value) || typeof value.id !== 'string' || typeof value.name !== 'string') {
     throw new Error(`MMOOMM scene entity ${index} must have string id and name fields`)
   }
   return value
 }
-/**
- * Normalizes only fixture-volatile identity and timestamp fields. Entity ids are
- * replaced through an explicit name-derived mapping; every reference is rewritten
- * through that same mapping. Arrays, native script order/attributes/enabled flags,
- * component values, materials and Visual Linkup Lab geometry are left untouched.
- */
-export const normalizeMmoommScenePayload = (value) => {
+var normalizeMmoommScenePayload = (value) => {
   if (!isObject(value) || !Array.isArray(value.entities)) {
     throw new Error('MMOOMM scene payload must be an object with an entities array')
   }
   const payload = value
-  const idByOriginal = new Map()
-  const stableIds = new Set()
+  const idByOriginal = /* @__PURE__ */ new Map()
+  const stableIds = /* @__PURE__ */ new Set()
   for (const [index, entry] of payload.entities.entries()) {
     const entity = requireEntity(entry, index)
     const originalId = entity.id
@@ -48,7 +43,7 @@ export const normalizeMmoommScenePayload = (value) => {
   const normalizeValue = (entry) => {
     if (Array.isArray(entry)) return entry.map((item) => normalizeValue(item))
     if (!isObject(entry)) return entry
-    const normalized = {}
+    const normalized2 = {}
     for (const [childKey, childValue] of Object.entries(entry)) {
       if (volatileTimestampKeys.has(childKey)) continue
       if (
@@ -57,23 +52,23 @@ export const normalizeMmoommScenePayload = (value) => {
         childKey === 'controlledObjectId' ||
         childKey === 'targetObjectId'
       ) {
-        normalized[childKey] = typeof childValue === 'string' ? rewriteReference(childValue) : childValue
+        normalized2[childKey] = typeof childValue === 'string' ? rewriteReference(childValue) : childValue
         continue
       }
       if (childKey === 'id' && typeof childValue === 'string' && idByOriginal.has(childValue)) {
-        normalized[childKey] = rewriteReference(childValue)
+        normalized2[childKey] = rewriteReference(childValue)
         continue
       }
       if (childKey === 'children' && Array.isArray(childValue)) {
-        normalized[childKey] = childValue.map((child) => {
+        normalized2[childKey] = childValue.map((child) => {
           if (typeof child !== 'string') throw new Error('MMOOMM scene children must contain entity ids')
           return rewriteReference(child)
         })
         continue
       }
-      normalized[childKey] = normalizeValue(childValue)
+      normalized2[childKey] = normalizeValue(childValue)
     }
-    return normalized
+    return normalized2
   }
   const normalized = normalizeValue(payload)
   const serialized = JSON.stringify(normalized)
@@ -105,3 +100,4 @@ export const normalizeMmoommScenePayload = (value) => {
   }
   return normalized
 }
+export { normalizeMmoommScenePayload }

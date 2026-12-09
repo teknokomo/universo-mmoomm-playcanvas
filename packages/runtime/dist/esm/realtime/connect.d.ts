@@ -1,5 +1,6 @@
 import type * as pc from 'playcanvas';
 import type { Room } from '@colyseus/sdk';
+import { type MmoommShipIntegrityUpdatedMessage, type MmoommStructurePlacementUpdatedMessage } from '@teknokomo/mmoomm-contracts';
 import type { MmoommVector3 } from '../adapter/contract.js';
 import type { FlightControlRuntimeApi, RemoteShipsRuntimeApi } from '../adapter/scripts.js';
 import type { MmoommParticipantSummary, MmoommRealtimeRoomState, MmoommRealtimeStatus } from './contract.js';
@@ -38,6 +39,9 @@ export interface MmoommRealtimeConnectionOptions {
     onRealtimeStatus?(status: MmoommRealtimeStatus): void;
     onParticipantSummary?(summary: MmoommParticipantSummary): void;
     onLocalShipAssigned?(assigned: boolean): void;
+    onStructurePlacementUpdated?(event: MmoommStructurePlacementUpdatedMessage): void;
+    onShipIntegrityUpdated?(event: MmoommShipIntegrityUpdatedMessage): void;
+    onLogisticsShipmentUpdated?(): void;
 }
 export interface MmoommRealtimeConnection {
     ready: Promise<void>;

@@ -19,7 +19,7 @@ export declare const mmoommGeneratorSourcePayloadSchema: z.ZodObject<{
     text: z.ZodString;
 }, z.core.$strict>;
 /** Canonical execution order; step ids are the corresponding type strings. */
-export declare const MMOOMM_GENERATOR_STEP_TYPES: readonly ["deleteCanonicalMmoommMetahubs", "createMetahub", "connectPackages", "createProject", "setDefaultProject", "authorScene", "createObjectCollections", "createMovementCommands", "createSimulationConstants", "authorWelcomePage", "createEconomyEnumerations", "createEconomyConstants", "createEconomyObjects", "configureEconomyRegisters", "createEconomyPostingModule", "configureOperationPosting", "addFlightStationMarketComponents", "seedEconomyRows", "createMiningEnumerationAndConstants", "createMiningObjects", "seedAsteroidRows", "authorScripts", "bindSceneScripts", "createRuntimeModules", "publishProjects", "createLayouts", "configureRuntimeLayout", "publishAndCreateApplication", "verifyRuntime", "exportSnapshot"];
+export declare const MMOOMM_GENERATOR_STEP_TYPES: readonly ["deleteCanonicalMmoommMetahubs", "createMetahub", "connectPackages", "createProject", "setDefaultProject", "authorScene", "createObjectCollections", "createMovementCommands", "createSimulationConstants", "authorWelcomePage", "createEconomyEnumerations", "createEconomyConstants", "createEconomyObjects", "configureEconomyRegisters", "createEconomyPostingModule", "configureOperationPosting", "addFlightStationMarketComponents", "seedEconomyRows", "createMiningEnumerationAndConstants", "createMiningObjects", "createDomainObjects", "seedAsteroidRows", "seedDomainRows", "authorScripts", "bindSceneScripts", "createRuntimeModules", "publishProjects", "createLayouts", "configureRuntimeLayout", "publishAndCreateApplication", "verifyRuntime", "exportSnapshot"];
 export type MmoommGeneratorStepType = (typeof MMOOMM_GENERATOR_STEP_TYPES)[number];
 /** One declarative step. Params contain product identities/constants, never Platformo row ids. */
 export declare const mmoommGeneratorStepSchema: z.ZodObject<{
@@ -45,7 +45,9 @@ export declare const mmoommGeneratorStepSchema: z.ZodObject<{
         seedEconomyRows: "seedEconomyRows";
         createMiningEnumerationAndConstants: "createMiningEnumerationAndConstants";
         createMiningObjects: "createMiningObjects";
+        createDomainObjects: "createDomainObjects";
         seedAsteroidRows: "seedAsteroidRows";
+        seedDomainRows: "seedDomainRows";
         authorScripts: "authorScripts";
         bindSceneScripts: "bindSceneScripts";
         createRuntimeModules: "createRuntimeModules";
@@ -152,7 +154,9 @@ export declare const mmoommGeneratorPlanSchema: z.ZodObject<{
             seedEconomyRows: "seedEconomyRows";
             createMiningEnumerationAndConstants: "createMiningEnumerationAndConstants";
             createMiningObjects: "createMiningObjects";
+            createDomainObjects: "createDomainObjects";
             seedAsteroidRows: "seedAsteroidRows";
+            seedDomainRows: "seedDomainRows";
             authorScripts: "authorScripts";
             bindSceneScripts: "bindSceneScripts";
             createRuntimeModules: "createRuntimeModules";
@@ -256,6 +260,49 @@ export declare const mmoommGeneratorDefinitionSchema: z.ZodObject<{
     welcomePage: z.ZodPreprocess<z.ZodRecord<z.ZodString, z.ZodType<MmoommGeneratorJsonValue, unknown, z.core.$ZodTypeInternals<MmoommGeneratorJsonValue, unknown>>>, unknown>;
     economy: z.ZodPreprocess<z.ZodRecord<z.ZodString, z.ZodType<MmoommGeneratorJsonValue, unknown, z.core.$ZodTypeInternals<MmoommGeneratorJsonValue, unknown>>>, unknown>;
     mining: z.ZodPreprocess<z.ZodRecord<z.ZodString, z.ZodType<MmoommGeneratorJsonValue, unknown, z.core.$ZodTypeInternals<MmoommGeneratorJsonValue, unknown>>>, unknown>;
+    domainData: z.ZodDefault<z.ZodObject<{
+        objects: z.ZodArray<z.ZodObject<{
+            codename: z.ZodString;
+            name: z.ZodObject<{
+                en: z.ZodString;
+                ru: z.ZodString;
+            }, z.core.$strict>;
+            components: z.ZodArray<z.ZodObject<{
+                codename: z.ZodString;
+                dataType: z.ZodEnum<{
+                    STRING: "STRING";
+                    NUMBER: "NUMBER";
+                    DATE: "DATE";
+                    BOOLEAN: "BOOLEAN";
+                    REF: "REF";
+                }>;
+                precision: z.ZodOptional<z.ZodNumber>;
+                scale: z.ZodOptional<z.ZodNumber>;
+                required: z.ZodOptional<z.ZodBoolean>;
+                serverOwned: z.ZodOptional<z.ZodBoolean>;
+                ref: z.ZodOptional<z.ZodObject<{
+                    kind: z.ZodEnum<{
+                        object: "object";
+                        enumeration: "enumeration";
+                    }>;
+                    codename: z.ZodString;
+                }, z.core.$strict>>;
+            }, z.core.$strict>>;
+        }, z.core.$strict>>;
+        rows: z.ZodArray<z.ZodObject<{
+            objectCodename: z.ZodString;
+            key: z.ZodString;
+            data: z.ZodRecord<z.ZodString, z.ZodUnion<readonly [z.ZodString, z.ZodNumber, z.ZodBoolean, z.ZodNull, z.ZodObject<{
+                $objectRef: z.ZodObject<{
+                    objectCodename: z.ZodString;
+                    key: z.ZodString;
+                }, z.core.$strict>;
+            }, z.core.$strict>, z.ZodObject<{
+                enumerationCodename: z.ZodString;
+                valueCodename: z.ZodString;
+            }, z.core.$strict>]>>;
+        }, z.core.$strict>>;
+    }, z.core.$strict>>;
     layouts: z.ZodPreprocess<z.ZodRecord<z.ZodString, z.ZodType<MmoommGeneratorJsonValue, unknown, z.core.$ZodTypeInternals<MmoommGeneratorJsonValue, unknown>>>, unknown>;
     publication: z.ZodPreprocess<z.ZodRecord<z.ZodString, z.ZodType<MmoommGeneratorJsonValue, unknown, z.core.$ZodTypeInternals<MmoommGeneratorJsonValue, unknown>>>, unknown>;
     application: z.ZodPreprocess<z.ZodRecord<z.ZodString, z.ZodType<MmoommGeneratorJsonValue, unknown, z.core.$ZodTypeInternals<MmoommGeneratorJsonValue, unknown>>>, unknown>;
@@ -387,6 +434,49 @@ export declare const buildMmoommGeneratorPlanInputSchema: z.ZodObject<{
         welcomePage: z.ZodPreprocess<z.ZodRecord<z.ZodString, z.ZodType<MmoommGeneratorJsonValue, unknown, z.core.$ZodTypeInternals<MmoommGeneratorJsonValue, unknown>>>, unknown>;
         economy: z.ZodPreprocess<z.ZodRecord<z.ZodString, z.ZodType<MmoommGeneratorJsonValue, unknown, z.core.$ZodTypeInternals<MmoommGeneratorJsonValue, unknown>>>, unknown>;
         mining: z.ZodPreprocess<z.ZodRecord<z.ZodString, z.ZodType<MmoommGeneratorJsonValue, unknown, z.core.$ZodTypeInternals<MmoommGeneratorJsonValue, unknown>>>, unknown>;
+        domainData: z.ZodDefault<z.ZodObject<{
+            objects: z.ZodArray<z.ZodObject<{
+                codename: z.ZodString;
+                name: z.ZodObject<{
+                    en: z.ZodString;
+                    ru: z.ZodString;
+                }, z.core.$strict>;
+                components: z.ZodArray<z.ZodObject<{
+                    codename: z.ZodString;
+                    dataType: z.ZodEnum<{
+                        STRING: "STRING";
+                        NUMBER: "NUMBER";
+                        DATE: "DATE";
+                        BOOLEAN: "BOOLEAN";
+                        REF: "REF";
+                    }>;
+                    precision: z.ZodOptional<z.ZodNumber>;
+                    scale: z.ZodOptional<z.ZodNumber>;
+                    required: z.ZodOptional<z.ZodBoolean>;
+                    serverOwned: z.ZodOptional<z.ZodBoolean>;
+                    ref: z.ZodOptional<z.ZodObject<{
+                        kind: z.ZodEnum<{
+                            object: "object";
+                            enumeration: "enumeration";
+                        }>;
+                        codename: z.ZodString;
+                    }, z.core.$strict>>;
+                }, z.core.$strict>>;
+            }, z.core.$strict>>;
+            rows: z.ZodArray<z.ZodObject<{
+                objectCodename: z.ZodString;
+                key: z.ZodString;
+                data: z.ZodRecord<z.ZodString, z.ZodUnion<readonly [z.ZodString, z.ZodNumber, z.ZodBoolean, z.ZodNull, z.ZodObject<{
+                    $objectRef: z.ZodObject<{
+                        objectCodename: z.ZodString;
+                        key: z.ZodString;
+                    }, z.core.$strict>;
+                }, z.core.$strict>, z.ZodObject<{
+                    enumerationCodename: z.ZodString;
+                    valueCodename: z.ZodString;
+                }, z.core.$strict>]>>;
+            }, z.core.$strict>>;
+        }, z.core.$strict>>;
         layouts: z.ZodPreprocess<z.ZodRecord<z.ZodString, z.ZodType<MmoommGeneratorJsonValue, unknown, z.core.$ZodTypeInternals<MmoommGeneratorJsonValue, unknown>>>, unknown>;
         publication: z.ZodPreprocess<z.ZodRecord<z.ZodString, z.ZodType<MmoommGeneratorJsonValue, unknown, z.core.$ZodTypeInternals<MmoommGeneratorJsonValue, unknown>>>, unknown>;
         application: z.ZodPreprocess<z.ZodRecord<z.ZodString, z.ZodType<MmoommGeneratorJsonValue, unknown, z.core.$ZodTypeInternals<MmoommGeneratorJsonValue, unknown>>>, unknown>;
