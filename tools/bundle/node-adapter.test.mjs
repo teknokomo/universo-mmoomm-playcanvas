@@ -69,7 +69,14 @@ test('CJS and ESM public adapters expose the trusted suite archive snapshot boun
     const adapter = createAdapter()
     assert.equal(typeof adapter.prepareSuiteArchiveMetahubSnapshot, 'function')
     assert.equal(adapter.prepareSuiteArchiveMetahubSnapshot({ modules: [] }), undefined)
-    assert.throws(() => adapter.prepareSuiteArchiveMetahubSnapshot({ modules: [{ codename: 'flight-math' }] }), /module inventory/u)
+    assert.throws(
+      () =>
+        adapter.prepareSuiteArchiveMetahubSnapshot({
+          sourceGraph: { namespace: 'metahub.universommoomm' },
+          modules: [{ codename: 'flight-math' }]
+        }),
+      /module inventory/u
+    )
   }
 })
 

@@ -100,6 +100,7 @@ const validateJobShape = (value: unknown, state: MmoommProductionState): value i
       'requiredInputs',
       'outputs',
       'durationMs',
+      'productionSpeedBonusBps',
       'reservedAtMs',
       'reservationExpiresAtMs',
       'startedAtMs',
@@ -126,6 +127,8 @@ const validateJobShape = (value: unknown, state: MmoommProductionState): value i
     value.outputs.length > MAX_PRODUCTION_LINES_PER_RECIPE * MAX_PRODUCTION_STEPS ||
     !isSafeQuantity(value.durationMs, false) ||
     value.durationMs > MAX_PRODUCTION_JOB_DURATION_MS ||
+    !isSafeQuantity(value.productionSpeedBonusBps, true) ||
+    value.productionSpeedBonusBps > 10_000 ||
     !isTimestamp(value.reservedAtMs) ||
     !isTimestamp(value.reservationExpiresAtMs)
   ) {
@@ -243,7 +246,7 @@ export const validateState = (input: unknown, planBudget = createPlanAnalysisBud
     jobIds.add(job.jobId)
     const jobRecipeError = validateRecipeSnapshots(job.recipes, state, units)
     if (jobRecipeError) return jobRecipeError
-    const plan = analyzePlan({ ...state, recipes: job.recipes }, job.plan, planBudget)
+    const plan = analyzePlan({ ...state, recipes: job.recipes }, job.plan, planBudget, job.productionSpeedBonusBps)
     if (
       !plan.ok ||
       plan.durationMs !== job.durationMs ||

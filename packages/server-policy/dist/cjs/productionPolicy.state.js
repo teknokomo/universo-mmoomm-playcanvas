@@ -61,6 +61,7 @@ const validateJobShape = (value, state) => {
             'requiredInputs',
             'outputs',
             'durationMs',
+            'productionSpeedBonusBps',
             'reservedAtMs',
             'reservationExpiresAtMs',
             'startedAtMs',
@@ -87,6 +88,8 @@ const validateJobShape = (value, state) => {
         value.outputs.length > productionPolicy_types_1.MAX_PRODUCTION_LINES_PER_RECIPE * productionPolicy_types_1.MAX_PRODUCTION_STEPS ||
         !(0, productionPolicy_shared_1.isSafeQuantity)(value.durationMs, false) ||
         value.durationMs > productionPolicy_types_1.MAX_PRODUCTION_JOB_DURATION_MS ||
+        !(0, productionPolicy_shared_1.isSafeQuantity)(value.productionSpeedBonusBps, true) ||
+        value.productionSpeedBonusBps > 10_000 ||
         !(0, productionPolicy_shared_1.isTimestamp)(value.reservedAtMs) ||
         !(0, productionPolicy_shared_1.isTimestamp)(value.reservationExpiresAtMs)) {
         return false;
@@ -197,7 +200,7 @@ const validateState = (input, planBudget = (0, productionPolicy_plan_1.createPla
         const jobRecipeError = validateRecipeSnapshots(job.recipes, state, units);
         if (jobRecipeError)
             return jobRecipeError;
-        const plan = (0, productionPolicy_plan_1.analyzePlan)({ ...state, recipes: job.recipes }, job.plan, planBudget);
+        const plan = (0, productionPolicy_plan_1.analyzePlan)({ ...state, recipes: job.recipes }, job.plan, planBudget, job.productionSpeedBonusBps);
         if (!plan.ok ||
             plan.durationMs !== job.durationMs ||
             !(0, productionPolicy_shared_1.sameLines)(plan.requiredInputs, job.requiredInputs) ||

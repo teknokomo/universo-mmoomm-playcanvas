@@ -149,6 +149,19 @@ describe('MMOOMM production policy', () => {
     expect(Object.isFrozen(result.chain.plan.steps)).toBe(true)
   })
 
+  it('preserves the production speed bonus used when reserving a job', () => {
+    const initial = makeState()
+    const reserved = successful(transitionMmoommProductionJob(initial, reserveCommand(initial), { productionSpeedBonusBps: 5_000 }))
+
+    expect(reserved.job.productionSpeedBonusBps).toBe(5_000)
+    expect(reserved.job.durationMs).toBeLessThan(120)
+    expect(validateState(reserved.state)).toBeNull()
+
+    const started = successful(transitionMmoommProductionJob(reserved.state, jobCommand(reserved.state, 'start', 'boosted-start', 101)))
+    expect(started.job.status).toBe('running')
+    expect(validateState(started.state)).toBeNull()
+  })
+
   it('does not use products from an independent step without a declared dependency', () => {
     const independentRecipes: readonly MmoommProductionRecipeSnapshot[] = [
       {

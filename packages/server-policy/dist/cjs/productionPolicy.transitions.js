@@ -80,7 +80,7 @@ const replaceJob = (current, updatedJob, inventory, command, fingerprint) => {
         return failure('QUANTITY_OVERFLOW');
     return commitTransition(current, inventory, jobs, command.operationId, fingerprint, updatedJob.jobId);
 };
-const reserveJob = (current, command, plan, fingerprint) => {
+const reserveJob = (current, command, plan, fingerprint, productionSpeedBonusBps) => {
     if (current.jobs.some((job) => job.jobId === command.jobId))
         return failure('JOB_ID_CONFLICT');
     if (current.jobs.length >= productionPolicy_types_1.MAX_PRODUCTION_JOBS)
@@ -105,6 +105,7 @@ const reserveJob = (current, command, plan, fingerprint) => {
         requiredInputs: plan.requiredInputs,
         outputs: plan.outputs,
         durationMs: plan.durationMs,
+        productionSpeedBonusBps,
         reservedAtMs: command.nowMs,
         reservationExpiresAtMs
     };
@@ -248,7 +249,7 @@ const transitionMmoommProductionJob = (input, command, pilotSkillEffects) => {
     if (command.type === 'reserve') {
         if (!plan?.ok)
             return failure('INVALID_PLAN');
-        return reserveJob(current, command, plan, fingerprint);
+        return reserveJob(current, command, plan, fingerprint, pilotSkillEffects?.productionSpeedBonusBps ?? 0);
     }
     return applyJobCommand(current, command, fingerprint);
 };

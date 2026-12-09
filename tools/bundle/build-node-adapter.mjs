@@ -142,6 +142,7 @@ const trustedAuthoringInventory = {
           }
           return {
             codename: scene.codename,
+            file: scene.file,
             sha256: scene.sha256,
             payloadSha256: sha256(stableStringify(basePayload)),
             authoringPayloadSha256: sha256(stableStringify(payload)),
@@ -153,8 +154,17 @@ const trustedAuthoringInventory = {
         codename: project.codename,
         settings: manifest.settings ?? {},
         scenes,
-        scripts: project.scripts.map(({ assetId, scriptName, sha256: sourceHash }) => ({ assetId, scriptName, sha256: sourceHash })),
-        sourcefiles: project.sourcefiles.map(({ sourcefileId, sha256: sourceHash }) => ({ sourcefileId, sha256: sourceHash }))
+        scripts: project.scripts.map(({ assetId, file, scriptName, sha256: sourceHash }) => ({
+          assetId,
+          file,
+          scriptName,
+          sha256: sourceHash
+        })),
+        sourcefiles: project.sourcefiles.map(({ sourcefileId, file, sha256: sourceHash }) => ({
+          sourcefileId,
+          file,
+          sha256: sourceHash
+        }))
       }
     })
   )

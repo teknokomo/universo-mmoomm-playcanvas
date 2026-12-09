@@ -139,7 +139,8 @@ const reserveJob = (
   current: MmoommProductionState,
   command: MmoommProductionReserveCommand,
   plan: PlanAnalysis & { ok: true },
-  fingerprint: string
+  fingerprint: string,
+  productionSpeedBonusBps: number
 ): MmoommProductionTransitionResult => {
   if (current.jobs.some((job) => job.jobId === command.jobId)) return failure('JOB_ID_CONFLICT')
   if (current.jobs.length >= MAX_PRODUCTION_JOBS) return failure('JOB_LIMIT_REACHED')
@@ -160,6 +161,7 @@ const reserveJob = (
     requiredInputs: plan.requiredInputs,
     outputs: plan.outputs,
     durationMs: plan.durationMs,
+    productionSpeedBonusBps,
     reservedAtMs: command.nowMs,
     reservationExpiresAtMs
   }
@@ -292,7 +294,7 @@ export const transitionMmoommProductionJob = (
 
   if (command.type === 'reserve') {
     if (!plan?.ok) return failure('INVALID_PLAN')
-    return reserveJob(current, command, plan, fingerprint)
+    return reserveJob(current, command, plan, fingerprint, pilotSkillEffects?.productionSpeedBonusBps ?? 0)
   }
   return applyJobCommand(current, command, fingerprint)
 }

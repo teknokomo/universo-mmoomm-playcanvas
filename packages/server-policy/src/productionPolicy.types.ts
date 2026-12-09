@@ -54,6 +54,7 @@ export type MmoommProductionJob = MmoommProductionScope &
     requiredInputs: readonly MmoommProductionQuantity[]
     outputs: readonly MmoommProductionQuantity[]
     durationMs: number
+    productionSpeedBonusBps: number
     reservedAtMs: number
     reservationExpiresAtMs: number
     startedAtMs?: number
