@@ -290,12 +290,56 @@ test('rejects modified PlayCanvas source, scene payload, or script bindings', ()
   assert.throws(() => prepareMmoommSuiteArchiveMetahubSnapshot(modifiedBinding, inventory), /script bindings/u)
 })
 
+test('accepts trusted PlayCanvas authoring bytes from Platformo project storage paths only within the owning project', () => {
+  const snapshot = createSnapshot()
+  snapshot.playcanvasProjects.scenes[0].payloadFile = {
+    ...snapshot.playcanvasProjects.scenes[0].payloadFile,
+    root: 'playcanvas-projects',
+    path: 'playcanvas-projects/project/scenes/scene.json'
+  }
+  snapshot.playcanvasProjects.assets[0].file = {
+    ...snapshot.playcanvasProjects.assets[0].file,
+    root: 'playcanvas-projects',
+    path: 'playcanvas-projects/project/assets/flight-control.mjs'
+  }
+
+  assert.ok(prepareMmoommSuiteArchiveMetahubSnapshot(snapshot, inventory))
+
+  snapshot.playcanvasProjects.assets[0].file.path = 'playcanvas-projects/other-project/assets/flight-control.mjs'
+  assert.throws(() => prepareMmoommSuiteArchiveMetahubSnapshot(snapshot, inventory), /expected portable local project file/u)
+})
+
+test('accepts a reserialized PlayCanvas scene when its canonical authoring payload remains trusted', () => {
+  const snapshot = createSnapshot()
+  const reserializedScene = JSON.stringify(scenePayload, null, 2)
+  snapshot.playcanvasProjects.scenes[0].payloadFile = fileRef(reserializedScene, 'playcanvas-projects/project/scenes/scene.json')
+  snapshot.playcanvasProjects.scenes[0].payloadFile.root = 'playcanvas-projects'
+
+  assert.ok(prepareMmoommSuiteArchiveMetahubSnapshot(snapshot, inventory))
+})
+
 test('rejects duplicate-key scene bytes even when the archived file declares its own matching hash', () => {
   const snapshot = createSnapshot()
   const duplicateKeyScene = JSON.stringify(scenePayload).replace('"schemaVersion":"1"', '"schemaVersion":"1","schemaVersion":"1"')
   snapshot.playcanvasProjects.scenes[0].payloadFile = fileRef(duplicateKeyScene, 'scenes/main-scene.json')
 
-  assert.throws(() => prepareMmoommSuiteArchiveMetahubSnapshot(snapshot, inventory), /trusted authoring source hash/u)
+  assert.throws(() => prepareMmoommSuiteArchiveMetahubSnapshot(snapshot, inventory), /duplicate object keys/u)
+})
+
+test('rejects a semantically modified PlayCanvas scene file even when its archived hash is internally consistent', () => {
+  const snapshot = createSnapshot()
+  const modifiedScene = clone(scenePayload)
+  modifiedScene.entities[0].components.script.scripts.flightControl.attributes.speed = 1000
+  snapshot.playcanvasProjects.scenes[0].payloadFile = fileRef(JSON.stringify(modifiedScene), 'scenes/main-scene.json')
+
+  assert.throws(() => prepareMmoommSuiteArchiveMetahubSnapshot(snapshot, inventory), /scene file does not match the trusted source/u)
+})
+
+test('rejects a PlayCanvas scene file when declared hash metadata does not match the archived bytes', () => {
+  const snapshot = createSnapshot()
+  snapshot.playcanvasProjects.scenes[0].payloadFile.hash = '0'.repeat(64)
+
+  assert.throws(() => prepareMmoommSuiteArchiveMetahubSnapshot(snapshot, inventory), /checksum metadata does not match its archived bytes/u)
 })
 
 test('rejects oversized encoded authoring data before decoding it', () => {

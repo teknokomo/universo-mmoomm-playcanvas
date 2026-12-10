@@ -37,16 +37,23 @@ const isPortableProjectPath = (value) =>
   !value.includes('\0') &&
   !value.split('/').some((segment) => segment === '' || segment === '.' || segment === '..')
 
-const fileBytes = (fileRef, expectedPath, expectedHash, label) => {
+const portableFileBytes = (fileRef, expectedPath, label, projectId) => {
   const file = asRecord(fileRef)
   if (!file || typeof file.snapshotContentBase64 !== 'string' || !file.snapshotContentBase64) {
     throw new Error(`${label} must contain portable authoring bytes`)
   }
+  const usesTrustedSourcePath = file.path === expectedPath
+  const usesPlatformProjectPath =
+    typeof projectId === 'string' &&
+    projectId.length > 0 &&
+    file.root === 'playcanvas-projects' &&
+    typeof file.path === 'string' &&
+    file.path.startsWith(`playcanvas-projects/${projectId}/`)
   if (
     file.provider !== 'local' ||
     !isPortableProjectPath(file.path) ||
     !isPortableProjectPath(expectedPath) ||
-    file.path !== expectedPath ||
+    (!usesTrustedSourcePath && !usesPlatformProjectPath) ||
     file.status === 'missing'
   ) {
     throw new Error(`${label} must use its expected portable local project file`)
@@ -55,14 +62,109 @@ const fileBytes = (fileRef, expectedPath, expectedHash, label) => {
     throw new Error(`${label} does not match its bounded portable file size`)
   }
   const bytes = Buffer.from(file.snapshotContentBase64, 'base64')
-  if (bytes.toString('base64') !== file.snapshotContentBase64 || sha256(bytes) !== expectedHash) {
-    throw new Error(`${label} does not match the trusted authoring source hash`)
-  }
+  if (bytes.toString('base64') !== file.snapshotContentBase64) throw new Error(`${label} does not contain canonical base64 data`)
   if (bytes.byteLength > MAX_AUTHORING_FILE_BYTES || file.size !== bytes.byteLength) {
     throw new Error(`${label} does not match its bounded portable file size`)
   }
-  if (file.hash !== expectedHash) throw new Error(`${label} checksum metadata does not match the trusted authoring source`)
-  return file
+  const actualHash = sha256(bytes)
+  if (file.hash !== actualHash) throw new Error(`${label} checksum metadata does not match its archived bytes`)
+  return { file, bytes, actualHash }
+}
+
+const fileBytes = (fileRef, expectedPath, expectedHash, label, projectId) => {
+  const portable = portableFileBytes(fileRef, expectedPath, label, projectId)
+  if (portable.actualHash !== expectedHash) throw new Error(`${label} does not match the trusted authoring source hash`)
+  return portable.file
+}
+
+const assertNoDuplicateJsonObjectKeys = (text) => {
+  let offset = 0
+
+  const skipWhitespace = () => {
+    while (offset < text.length && /\s/u.test(text[offset])) offset += 1
+  }
+
+  const parseStringToken = () => {
+    const start = offset
+    offset += 1
+    while (offset < text.length) {
+      const char = text[offset]
+      if (char === '"') {
+        offset += 1
+        return JSON.parse(text.slice(start, offset))
+      }
+      if (char === '\\') offset += 1
+      offset += 1
+    }
+    throw new Error('unterminated JSON string')
+  }
+
+  const parsePrimitive = () => {
+    while (offset < text.length && !/[\s,\]}]/u.test(text[offset])) offset += 1
+  }
+
+  const parseValue = () => {
+    skipWhitespace()
+    const char = text[offset]
+    if (char === '{') {
+      parseObject()
+      return
+    }
+    if (char === '[') {
+      parseArray()
+      return
+    }
+    if (char === '"') {
+      parseStringToken()
+      return
+    }
+    parsePrimitive()
+  }
+
+  const parseObject = () => {
+    const keys = new Set()
+    offset += 1
+    skipWhitespace()
+    if (text[offset] === '}') {
+      offset += 1
+      return
+    }
+    while (offset < text.length) {
+      skipWhitespace()
+      const key = parseStringToken()
+      if (keys.has(key)) throw new Error(`duplicate JSON object key: ${key}`)
+      keys.add(key)
+      skipWhitespace()
+      offset += 1
+      parseValue()
+      skipWhitespace()
+      if (text[offset] === '}') {
+        offset += 1
+        return
+      }
+      offset += 1
+    }
+  }
+
+  const parseArray = () => {
+    offset += 1
+    skipWhitespace()
+    if (text[offset] === ']') {
+      offset += 1
+      return
+    }
+    while (offset < text.length) {
+      parseValue()
+      skipWhitespace()
+      if (text[offset] === ']') {
+        offset += 1
+        return
+      }
+      offset += 1
+    }
+  }
+
+  parseValue()
 }
 
 const verifyRuntimePolicy = (snapshot) => {
@@ -241,11 +343,16 @@ const verifyProjects = (snapshot, inventory) => {
       throw new Error(`MMOOMM PlayCanvas scene payload does not match the trusted source: ${codename}`)
     }
     if (scene.payloadFile) {
-      const file = fileBytes(scene.payloadFile, expected.file, expected.sha256, `PlayCanvas scene ${codename}`)
+      const { bytes } = portableFileBytes(scene.payloadFile, expected.file, `PlayCanvas scene ${codename}`, project.id)
       let filePayload
       try {
-        filePayload = JSON.parse(Buffer.from(file.snapshotContentBase64, 'base64').toString('utf8'))
-      } catch {
+        const sourceText = bytes.toString('utf8')
+        filePayload = JSON.parse(sourceText)
+        assertNoDuplicateJsonObjectKeys(sourceText)
+      } catch (error) {
+        if (error instanceof Error && error.message.startsWith('duplicate JSON object key:')) {
+          throw new Error(`MMOOMM PlayCanvas scene file contains duplicate object keys: ${codename}`)
+        }
         throw new Error(`MMOOMM PlayCanvas scene file is not valid JSON: ${codename}`)
       }
       if (sha256(canonicalJson(filePayload)) !== expected.authoringPayloadSha256) {
@@ -292,7 +399,7 @@ const verifyProjects = (snapshot, inventory) => {
     ) {
       throw new Error('MMOOMM PlayCanvas asset inventory contains an unknown or unpublished asset')
     }
-    fileBytes(asset.file, expected.file, expected.sha256, `PlayCanvas script ${expected.scriptName}`)
+    fileBytes(asset.file, expected.file, expected.sha256, `PlayCanvas script ${expected.scriptName}`, project.id)
     assetsById.set(asset.id, asset)
     seenAssetIds.add(asset.id)
     seenStableAssetIds.add(stableAssetKey)
@@ -348,7 +455,7 @@ const verifyProjects = (snapshot, inventory) => {
     ) {
       throw new Error('MMOOMM PlayCanvas source-file inventory does not match the trusted product sources')
     }
-    fileBytes(sourceFile.file, expected.file, expected.sha256, `PlayCanvas source file ${expected.sourcefileId}`)
+    fileBytes(sourceFile.file, expected.file, expected.sha256, `PlayCanvas source file ${expected.sourcefileId}`, project.id)
     seenSourceFiles.add(key)
     seenSourceFileIds.add(sourceFile.id)
   }
