@@ -284,6 +284,7 @@
   color: var(--mmoomm-ui-accent);
   background: transparent;
   cursor: nwse-resize;
+  clip-path: polygon(100% 0, 100% 100%, 0 100%);
   touch-action: none;
 }
 

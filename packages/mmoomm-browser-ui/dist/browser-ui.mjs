@@ -2386,6 +2386,7 @@ var Px=Object.defineProperty;var di=(t,e)=>{for(var i in e)Px(t,i,{get:e[i],enum
   color: var(--mmoomm-ui-accent);
   background: transparent;
   cursor: nwse-resize;
+  clip-path: polygon(100% 0, 100% 100%, 0 100%);
   touch-action: none;
 }
 
