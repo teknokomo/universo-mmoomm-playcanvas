@@ -436,6 +436,8 @@ const transitionMmoommOrganizationState = (input) => {
             return failure('capacity_exceeded');
         if (!item && snapshot.storage.length >= exports.MAX_MMOOMM_ORGANIZATION_STORAGE_ITEMS)
             return failure('storage_item_limit');
+        if (!item && snapshot.storage.some((entry) => entry.storageEntryId === command.storageEntryId))
+            return failure('invalid_state');
         const updatedItem = item
             ? { ...item, quantity: item.quantity + command.quantity, revision: item.revision + 1 }
             : {
