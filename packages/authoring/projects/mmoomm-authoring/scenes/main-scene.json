@@ -78,7 +78,7 @@
             "flightControl": {
               "enabled": true,
               "attributes": {
-                "controlledEntityId": "mmoomm-ship",
+                "controlledEntityName": "MMOOMM Ship",
                 "guardBoxes": [
                   {
                     "center": {
@@ -103,7 +103,7 @@
             "remoteShips": {
               "enabled": true,
               "attributes": {
-                "controlledEntityId": "mmoomm-ship",
+                "controlledEntityName": "MMOOMM Ship",
                 "fallbackScale": {
                   "x": 12,
                   "y": 4,
@@ -169,7 +169,7 @@
             "followCamera": {
               "enabled": true,
               "attributes": {
-                "controlledEntityId": "mmoomm-ship",
+                "controlledEntityName": "MMOOMM Ship",
                 "guardBoxes": [
                   {
                     "center": {
