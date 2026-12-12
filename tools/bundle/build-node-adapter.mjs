@@ -148,6 +148,7 @@ const trustedAuthoringInventory = {
             codename: scene.codename,
             file: scene.file,
             sha256: scene.sha256,
+            entityIds: payload.entities.map((entity) => entity.id),
             childrenByEntityId,
             payloadSha256: sha256(stableStringify(normalizeMmoommSuiteArchiveScenePayload(basePayload, { childrenByEntityId }))),
             authoringPayloadSha256: sha256(stableStringify(normalizeMmoommSuiteArchiveScenePayload(payload, { childrenByEntityId }))),

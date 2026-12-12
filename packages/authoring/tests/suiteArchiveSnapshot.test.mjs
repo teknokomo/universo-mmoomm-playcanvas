@@ -90,6 +90,7 @@ const inventory = {
           codename: 'main-scene',
           file: 'scenes/main-scene.json',
           sha256: hash(JSON.stringify(scenePayload)),
+          entityIds: scenePayload.entities.map((entity) => entity.id),
           childrenByEntityId,
           payloadSha256: hash(
             stableStringify(normalizeMmoommSuiteArchiveScenePayload(scenePayloadWithoutBindings, { childrenByEntityId }))
@@ -336,6 +337,29 @@ test('accepts a reserialized PlayCanvas scene when its canonical authoring paylo
   snapshot.playcanvasProjects.scenes[0].payloadFile.root = 'playcanvas-projects'
 
   assert.ok(prepareMmoommSuiteArchiveMetahubSnapshot(snapshot, inventory))
+})
+
+test('restores the trusted scene entity order after an Editor snapshot reorders the same stable entities', () => {
+  const snapshot = createSnapshot()
+  const scene = snapshot.playcanvasProjects.scenes[0]
+  const reorderedPayload = { ...scenePayload, entities: [...scenePayload.entities].reverse() }
+  scene.payload = clone(reorderedPayload)
+  scene.payloadFile = fileRef(JSON.stringify(reorderedPayload), 'scenes/main-scene.json')
+
+  const prepared = prepareMmoommSuiteArchiveMetahubSnapshot(snapshot, inventory)
+  const preparedScene = prepared.snapshot.playcanvasProjects.scenes[0]
+  const expectedEntityIds = scenePayload.entities.map((entity) => entity.id)
+
+  assert.deepEqual(
+    preparedScene.payload.entities.map((entity) => entity.id),
+    expectedEntityIds
+  )
+  const preparedPayloadBytes = Buffer.from(preparedScene.payloadFile.snapshotContentBase64, 'base64')
+  assert.deepEqual(
+    JSON.parse(preparedPayloadBytes.toString('utf8')).entities.map((entity) => entity.id),
+    expectedEntityIds
+  )
+  assert.deepEqual(JSON.parse(preparedPayloadBytes.toString('utf8')), preparedScene.payload)
 })
 
 test('restores trusted hierarchy order and Editor camera defaults while keeping scene content strict', () => {

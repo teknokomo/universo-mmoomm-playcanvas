@@ -1,4 +1,3 @@
-/* global structuredClone */
 import { Buffer } from 'node:buffer'
 import { createHash } from 'node:crypto'
 import stableStringify from 'json-stable-stringify'
@@ -24,6 +23,28 @@ export const normalizeMmoommSuiteArchiveScenePayload = (value, expectedScene) =>
 
   const normalized = structuredClone(source)
   if (!Array.isArray(normalized.entities)) return normalized
+
+  const expectedEntityIds = expectedScene?.entityIds
+  if (
+    Array.isArray(expectedEntityIds) &&
+    expectedEntityIds.length === normalized.entities.length &&
+    expectedEntityIds.every((id) => typeof id === 'string' && id.length > 0) &&
+    new Set(expectedEntityIds).size === expectedEntityIds.length
+  ) {
+    const entitiesById = new Map()
+    let hasUniqueEntityIds = true
+    for (const entityValue of normalized.entities) {
+      const entity = asRecord(entityValue)
+      if (!entity || typeof entity.id !== 'string' || !entity.id || entitiesById.has(entity.id)) {
+        hasUniqueEntityIds = false
+        break
+      }
+      entitiesById.set(entity.id, entity)
+    }
+    if (hasUniqueEntityIds && expectedEntityIds.every((id) => entitiesById.has(id))) {
+      normalized.entities = expectedEntityIds.map((id) => entitiesById.get(id))
+    }
+  }
 
   const expectedChildrenByEntityId = asRecord(expectedScene?.childrenByEntityId) ?? {}
 

@@ -241,6 +241,9 @@ importers:
       '@colyseus/schema':
         specifier: 4.0.31
         version: 4.0.31(typescript@5.9.3)
+      '@noble/hashes':
+        specifier: 'catalog:'
+        version: 2.4.0
       '@teknokomo/mmoomm-contracts':
         specifier: workspace:*
         version: link:packages/contracts
