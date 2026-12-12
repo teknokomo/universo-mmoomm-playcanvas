@@ -429,6 +429,7 @@ export const createMmoommPlayCanvasAdapter = (options) => ({
                     bindControlLeaseAckListener();
                 options.onLocalShipAssigned?.(assigned);
             },
+            onGateTransferHandoff: () => widgetController.clearControlLeaseAfterServerRevocation(),
             onStructurePlacementUpdated: (event) => {
                 widgetController.publishMmoommRuntimeEvent({ type: 'mmoomm_structure_placement_updated', payload: event });
                 const revision = event.revision;

@@ -176,6 +176,7 @@ export const createMmoommWidgetController = (options) => {
         start: () => startDataRefresh(),
         dispose: () => dispose(),
         getControlCredential: () => controlLeaseManager.getControlCredential(),
+        clearControlLeaseAfterServerRevocation: () => controlLeaseManager.clearAfterServerRevocation(),
         setRealtimeStatus: (status) => {
             const previousStatus = realtimeStatus;
             realtimeStatus = status;

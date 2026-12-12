@@ -1,7 +1,7 @@
 {
   "artifact": "browser-ui.mjs",
   "algorithm": "sha256",
-  "sha256": "1f653554e01a3d88e99006def8fc965d4d8524d57a058d873a82c7af35d6445b",
+  "sha256": "6bc656677c023e61657ed798c6477707ad62a3fe1493c067dd5672d6d6473293",
   "descriptor": {
     "artifactType": "mmoomm-browser-ui",
     "browserUiAbiVersion": 1,

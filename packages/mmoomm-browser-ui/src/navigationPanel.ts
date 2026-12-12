@@ -248,7 +248,7 @@ export const createMmoommNavigationPanel = (options: {
   const refreshSnapshot = async (): Promise<void> => {
     if (disposed || loading) return
     loading = true
-    if (!pending) phase = 'loading'
+    if (!pending && phase !== 'arrived') phase = 'loading'
     statusOverride = null
     render()
     try {

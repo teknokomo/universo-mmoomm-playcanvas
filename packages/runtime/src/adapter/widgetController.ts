@@ -57,6 +57,7 @@ export interface MmoommWidgetController extends PlayCanvasWidgetController {
   dispose(): void
   getControlCredential(): ControlCredential | null
   setRealtimeStatus(status: PlayCanvasWidgetRealtimeStatus): void
+  clearControlLeaseAfterServerRevocation(): void
   setParticipants(summary: { total: number; remote: number }): void
   setLocalShipAssigned(assigned: boolean): void
   subscribeMmoommRuntimeEvent<TType extends MmoommRuntimeEventType>(
@@ -254,6 +255,7 @@ export const createMmoommWidgetController = (options: MmoommWidgetControllerOpti
     start: () => startDataRefresh(),
     dispose: () => dispose(),
     getControlCredential: () => controlLeaseManager.getControlCredential(),
+    clearControlLeaseAfterServerRevocation: () => controlLeaseManager.clearAfterServerRevocation(),
     setRealtimeStatus: (status) => {
       const previousStatus = realtimeStatus
       realtimeStatus = status
