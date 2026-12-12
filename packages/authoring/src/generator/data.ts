@@ -450,6 +450,45 @@ export const MMOOMM_GENERATOR_DEFINITION = {
           BasePrice: 90,
           Status: 'Active'
         }
+      },
+      {
+        objectCodename: NOMENCLATURE_CODE,
+        key: 'power-cell',
+        data: {
+          Code: 'POWER_CELL',
+          Name: 'Power cell',
+          Unit: { enumerationCodename: UNIT_ENUM, valueCodename: 'Unit' },
+          MassPerUnit: 0.5,
+          VolumePerUnit: 0.0005,
+          BasePrice: 5,
+          Status: 'Active'
+        }
+      },
+      {
+        objectCodename: NOMENCLATURE_CODE,
+        key: 'mining-laser',
+        data: {
+          Code: 'MINING_LASER',
+          Name: 'Mining laser',
+          Unit: { enumerationCodename: UNIT_ENUM, valueCodename: 'Unit' },
+          MassPerUnit: 25,
+          VolumePerUnit: 0.03,
+          BasePrice: 80,
+          Status: 'Active'
+        }
+      },
+      {
+        objectCodename: NOMENCLATURE_CODE,
+        key: 'cargo-expander',
+        data: {
+          Code: 'CARGO_EXPANDER',
+          Name: 'Cargo expander',
+          Unit: { enumerationCodename: UNIT_ENUM, valueCodename: 'Unit' },
+          MassPerUnit: 15,
+          VolumePerUnit: 0.02,
+          BasePrice: 120,
+          Status: 'Active'
+        }
       }
     ]
   },
