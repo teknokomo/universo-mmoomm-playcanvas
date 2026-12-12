@@ -261,7 +261,7 @@ export const MMOOMM_GENERATOR_DEFINITION = {
           { codename: 'Name', dataType: 'STRING' },
           { codename: 'Unit', dataType: 'REF', ref: { kind: 'enumeration', codename: UNIT_ENUM } },
           { codename: 'MassPerUnit', dataType: 'NUMBER', required: true, scale: 3 },
-          { codename: 'VolumePerUnit', dataType: 'NUMBER', scale: 3 },
+          { codename: 'VolumePerUnit', dataType: 'NUMBER', scale: 6 },
           { codename: 'BasePrice', dataType: 'NUMBER', required: true },
           { codename: 'Status', dataType: 'STRING' }
         ]
@@ -394,7 +394,7 @@ export const MMOOMM_GENERATOR_DEFINITION = {
           Name: 'Ore',
           Unit: { enumerationCodename: UNIT_ENUM, valueCodename: 'Kg' },
           MassPerUnit: 1,
-          VolumePerUnit: 0.001,
+          VolumePerUnit: 0.0004,
           BasePrice: ORE_PRICE_PER_KG,
           Status: 'Active'
         }
@@ -420,7 +420,7 @@ export const MMOOMM_GENERATOR_DEFINITION = {
           Name: 'Alloy',
           Unit: { enumerationCodename: UNIT_ENUM, valueCodename: 'Kg' },
           MassPerUnit: 1,
-          VolumePerUnit: 0.001,
+          VolumePerUnit: 0.0003,
           BasePrice: 20,
           Status: 'Active'
         }
@@ -448,6 +448,45 @@ export const MMOOMM_GENERATOR_DEFINITION = {
           MassPerUnit: 5.6,
           VolumePerUnit: 0.006,
           BasePrice: 90,
+          Status: 'Active'
+        }
+      },
+      {
+        objectCodename: NOMENCLATURE_CODE,
+        key: 'power-cell',
+        data: {
+          Code: 'POWER_CELL',
+          Name: 'Power cell',
+          Unit: { enumerationCodename: UNIT_ENUM, valueCodename: 'Unit' },
+          MassPerUnit: 0.5,
+          VolumePerUnit: 0.0005,
+          BasePrice: 5,
+          Status: 'Active'
+        }
+      },
+      {
+        objectCodename: NOMENCLATURE_CODE,
+        key: 'mining-laser',
+        data: {
+          Code: 'MINING_LASER',
+          Name: 'Mining laser',
+          Unit: { enumerationCodename: UNIT_ENUM, valueCodename: 'Unit' },
+          MassPerUnit: 25,
+          VolumePerUnit: 0.03,
+          BasePrice: 80,
+          Status: 'Active'
+        }
+      },
+      {
+        objectCodename: NOMENCLATURE_CODE,
+        key: 'cargo-expander',
+        data: {
+          Code: 'CARGO_EXPANDER',
+          Name: 'Cargo expander',
+          Unit: { enumerationCodename: UNIT_ENUM, valueCodename: 'Unit' },
+          MassPerUnit: 15,
+          VolumePerUnit: 0.02,
+          BasePrice: 120,
           Status: 'Active'
         }
       }

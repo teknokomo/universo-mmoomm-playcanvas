@@ -284,6 +284,7 @@
   color: var(--mmoomm-ui-accent);
   background: transparent;
   cursor: nwse-resize;
+  clip-path: polygon(100% 0, 100% 100%, 0 100%);
   touch-action: none;
 }
 
@@ -1080,6 +1081,10 @@
   background: var(--mmoomm-ui-surface);
 }
 
+.mmoomm-browser-ui__ringo-message[data-message-type='system'] {
+  border-inline-start: 3px solid var(--mmoomm-ui-accent);
+}
+
 .mmoomm-browser-ui__ringo-message-header {
   align-items: baseline;
   color: var(--mmoomm-ui-muted);
@@ -1100,11 +1105,65 @@
   white-space: pre-wrap;
 }
 
+.mmoomm-browser-ui__ringo-attachments,
+.mmoomm-browser-ui__ringo-composer-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  min-inline-size: 0;
+  gap: 0.4rem;
+}
+
+.mmoomm-browser-ui__ringo-attachment-preview,
+.mmoomm-browser-ui__ringo-attachment-download {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  min-inline-size: 0;
+  gap: 0.35rem;
+}
+
+.mmoomm-browser-ui__ringo-attachment-preview {
+  padding: 0.25rem 0.4rem;
+  border: 1px solid var(--mmoomm-ui-border);
+  border-radius: 0.4rem;
+  background: var(--mmoomm-ui-control-active);
+}
+
+.mmoomm-browser-ui__ringo-attachment-name {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.mmoomm-browser-ui__ringo-attachment-size {
+  flex: 0 0 auto;
+  color: var(--mmoomm-ui-muted);
+  font-size: 0.78rem;
+}
+
+.mmoomm-browser-ui__ringo-attachment-download {
+  padding: 0.3rem 0.4rem;
+  border: 1px solid var(--mmoomm-ui-border);
+  border-radius: 0.4rem;
+  background: var(--mmoomm-ui-control-active);
+}
+
+.mmoomm-browser-ui__ringo-attachment-button {
+  max-inline-size: 100%;
+  white-space: normal;
+}
+
 .mmoomm-browser-ui__ringo-composer {
   display: flex;
   align-items: end;
   gap: 0.5rem;
   min-inline-size: 0;
+}
+
+.mmoomm-browser-ui__ringo-composer-tools {
+  flex: 0 1 auto;
+  max-inline-size: 100%;
 }
 
 .mmoomm-browser-ui__ringo-composer-label {
@@ -1476,6 +1535,15 @@
   .mmoomm-browser-ui__ringo-composer {
     align-items: stretch;
     flex-direction: column;
+  }
+
+  .mmoomm-browser-ui__ringo-composer-tools {
+    inline-size: 100%;
+  }
+
+  .mmoomm-browser-ui__ringo-attachment-preview,
+  .mmoomm-browser-ui__ringo-attachment-download {
+    flex-basis: 100%;
   }
 
   .mmoomm-browser-ui__dialog-row {

@@ -10,18 +10,57 @@ export interface MmoommRingoConversation {
     workspaceName: string | null;
     unreadCount: number;
     createdAt: string;
+    isSystemEventStream: boolean;
 }
 export interface MmoommRingoReadState {
     lastReadSequence: string;
     unreadCount: number;
 }
-export interface MmoommRingoMessage {
+export type MmoommRingoAttachmentMediaType = 'image/jpeg' | 'image/png' | 'image/webp' | 'application/pdf' | 'text/plain';
+export interface MmoommRingoAttachment {
     id: string;
+    fileName: string;
+    mediaType: MmoommRingoAttachmentMediaType;
+    byteSize: number;
+    sha256: string;
+}
+export interface MmoommRingoLocalizedLabel {
+    en: string;
+    ru: string;
+}
+export type MmoommRingoSystemEvent = {
+    type: 'mission_completed';
+    missionName: MmoommRingoLocalizedLabel;
+    rewardLabel?: MmoommRingoLocalizedLabel;
+} | {
+    type: 'organization_member_joined';
+    organizationName: MmoommRingoLocalizedLabel;
+    memberName: MmoommRingoLocalizedLabel;
+};
+export interface MmoommRingoAttachmentUpload {
+    fileName: string;
+    mediaType: MmoommRingoAttachmentMediaType;
+    content: Uint8Array;
+}
+interface MmoommRingoMessageBase {
+    id: string;
+    conversationId: string;
     sequence: string;
-    sender: 'self' | 'other';
-    content: string;
     createdAt: string;
 }
+export type MmoommRingoMessage = (MmoommRingoMessageBase & {
+    messageType: 'user';
+    sender: 'self' | 'other';
+    content: string;
+    systemEvent: null;
+    attachments: readonly MmoommRingoAttachment[];
+}) | (MmoommRingoMessageBase & {
+    messageType: 'system';
+    sender: 'system';
+    content: '';
+    systemEvent: MmoommRingoSystemEvent;
+    attachments: readonly MmoommRingoAttachment[];
+});
 export interface MmoommRingoParticipant {
     userId: string;
     displayName: string;
@@ -66,7 +105,12 @@ export interface MmoommRingoClient {
         conversationId: string;
         content: string;
         idempotencyKey: string;
+        attachment?: MmoommRingoAttachmentUpload;
     }): Promise<MmoommRingoMessage>;
+    downloadAttachment(input: {
+        conversationId: string;
+        attachmentId: string;
+    }): Promise<Uint8Array>;
     createOperationId(): string;
     dispose?(): void;
 }
@@ -78,3 +122,4 @@ export declare const createMmoommRingoPanel: (options: {
     client: MmoommRingoClient;
     locale: MmoommBrowserUiLocale;
 }) => MmoommRingoPanelHandle;
+export {};

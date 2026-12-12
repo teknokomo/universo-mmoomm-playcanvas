@@ -45,6 +45,7 @@ export interface WidgetControlLeaseManager {
   isReleaseRequested(): boolean
   acquire(): void
   release(): void
+  clearAfterServerRevocation(): void
   clearTimers(): void
 }
 
@@ -195,6 +196,7 @@ export const createWidgetControlLeaseManager = (options: WidgetControlLeaseManag
   let controlLeaseRenewTimer: ReturnType<typeof setTimeout> | null = null
   let controlLeaseExpiryTimer: ReturnType<typeof setTimeout> | null = null
   let pendingHostAcknowledgementOperationId: string | null = null
+  let controlLeaseGeneration = 0
 
   const hasUnexpiredLease = (): boolean => Boolean(controlLease && controlLease.leaseExpiresAtMs > Date.now())
 
@@ -280,6 +282,7 @@ export const createWidgetControlLeaseManager = (options: WidgetControlLeaseManag
 
   const renewLease = (expectedLease: ActiveControlLease): void => {
     if (options.isDisposed() || controlLeaseReleaseRequested || controlLease !== expectedLease) return
+    const generation = controlLeaseGeneration
     if (expectedLease.leaseExpiresAtMs <= Date.now()) {
       expireLease(expectedLease)
       return
@@ -287,7 +290,9 @@ export const createWidgetControlLeaseManager = (options: WidgetControlLeaseManag
     controlLeaseStatus = 'renewing'
     options.publish()
     void enqueueCommand(async () => {
-      if (options.isDisposed() || controlLeaseReleaseRequested || controlLease !== expectedLease) return
+      if (generation !== controlLeaseGeneration || options.isDisposed() || controlLeaseReleaseRequested || controlLease !== expectedLease) {
+        return
+      }
       try {
         const widgetId = options.widgetId
         if (!widgetId) throw new Error('Runtime widget is unavailable.')
@@ -307,6 +312,7 @@ export const createWidgetControlLeaseManager = (options: WidgetControlLeaseManag
           },
           widgetId
         )
+        if (generation !== controlLeaseGeneration) return
         const renewedLease = parseControlLeaseResponse(raw, operationId, 'mmoomm.control.renew', {
           controllerId: expectedLease.controllerId,
           shipId: expectedLease.shipId,
@@ -318,13 +324,14 @@ export const createWidgetControlLeaseManager = (options: WidgetControlLeaseManag
           return
         }
         await waitForHostApply(operationId, renewedLease)
-        if (controlLeaseReleaseRequested || options.isDisposed()) return
+        if (generation !== controlLeaseGeneration || controlLeaseReleaseRequested || options.isDisposed()) return
         setCredential(renewedLease, true)
         controlLeaseStatus = 'active'
         controlLeaseError = null
         scheduleRenewal(renewedLease)
         options.publish()
       } catch {
+        if (generation !== controlLeaseGeneration) return
         if (controlLeaseReleaseRequested) return
         if (controlLease === expectedLease && expectedLease.leaseExpiresAtMs > Date.now()) {
           controlLeaseStatus = 'error'
@@ -372,6 +379,7 @@ export const createWidgetControlLeaseManager = (options: WidgetControlLeaseManag
 
   const acquire = (): void => {
     if (!canAcquire()) return
+    const generation = controlLeaseGeneration
     if (controlLease && controlLease.leaseExpiresAtMs <= Date.now()) setCredential(null)
     controlLeaseStatus = 'acquiring'
     controlLeaseError = null
@@ -379,7 +387,7 @@ export const createWidgetControlLeaseManager = (options: WidgetControlLeaseManag
     void enqueueCommand(async () => {
       let acquiredLease: ActiveControlLease | null = null
       try {
-        if (controlLeaseReleaseRequested || options.isDisposed()) return
+        if (generation !== controlLeaseGeneration || controlLeaseReleaseRequested || options.isDisposed()) return
         const widgetId = options.widgetId
         if (!widgetId) throw new Error('Runtime widget is unavailable.')
         const controllerId = options.createUuidV7()
@@ -396,6 +404,7 @@ export const createWidgetControlLeaseManager = (options: WidgetControlLeaseManag
           },
           widgetId
         )
+        if (generation !== controlLeaseGeneration) return
         const lease = parseControlLeaseResponse(raw, operationId, 'mmoomm.control.acquire', { controllerId })
         if (!lease) throw new Error('Control lease response validation failed.')
         acquiredLease = lease
@@ -406,13 +415,14 @@ export const createWidgetControlLeaseManager = (options: WidgetControlLeaseManag
           return
         }
         await waitForHostApply(operationId, lease)
-        if (controlLeaseReleaseRequested || options.isDisposed() || controlLease !== lease) return
+        if (generation !== controlLeaseGeneration || controlLeaseReleaseRequested || options.isDisposed() || controlLease !== lease) return
         controlLeaseRoomApplied = true
         controlLeaseStatus = 'active'
         controlLeaseError = null
         scheduleRenewal(lease)
         options.publish()
       } catch {
+        if (generation !== controlLeaseGeneration) return
         if (controlLeaseReleaseRequested || options.isDisposed()) return
         if (acquiredLease && controlLease === acquiredLease && !controlLeaseRoomApplied) {
           controlLeaseStatus = 'error'
@@ -441,6 +451,7 @@ export const createWidgetControlLeaseManager = (options: WidgetControlLeaseManag
     if (controlLeaseReleaseRequested || (!controlLease && controlLeaseStatus !== 'acquiring' && controlLeaseStatus !== 'renewing')) {
       return
     }
+    const generation = controlLeaseGeneration
     controlLeaseReleaseRequested = true
     cancelPendingHostApply()
     clearTimers()
@@ -448,6 +459,7 @@ export const createWidgetControlLeaseManager = (options: WidgetControlLeaseManag
     controlLeaseStatus = 'releasing'
     options.publish()
     void enqueueCommand(async () => {
+      if (generation !== controlLeaseGeneration) return
       const lease = controlLease
       if (!lease) {
         controlLeaseReleaseRequested = false
@@ -475,6 +487,7 @@ export const createWidgetControlLeaseManager = (options: WidgetControlLeaseManag
           },
           widgetId
         )
+        if (generation !== controlLeaseGeneration) return
         if (
           !parseControlLeaseResponse(raw, operationId, 'mmoomm.control.revoke', {
             controllerId: lease.controllerId,
@@ -485,21 +498,33 @@ export const createWidgetControlLeaseManager = (options: WidgetControlLeaseManag
           throw new Error('Control lease release response validation failed.')
         }
       } catch {
-        releaseFailed = true
+        if (generation === controlLeaseGeneration) releaseFailed = true
       } finally {
-        setCredential(null)
-        controlLeaseReleaseRequested = false
-        controlLeaseStatus = releaseFailed ? 'error' : 'idle'
-        controlLeaseError = releaseFailed
-          ? controlLeaseText(
-              'playcanvasCanvas.control.releaseFailed',
-              'Ship control could not be released. It will expire automatically.',
-              'Не удалось освободить управление кораблём. Оно завершится автоматически.'
-            )
-          : null
-        if (!options.isDisposed()) options.publish()
+        if (generation === controlLeaseGeneration) {
+          setCredential(null)
+          controlLeaseReleaseRequested = false
+          controlLeaseStatus = releaseFailed ? 'error' : 'idle'
+          controlLeaseError = releaseFailed
+            ? controlLeaseText(
+                'playcanvasCanvas.control.releaseFailed',
+                'Ship control could not be released. It will expire automatically.',
+                'Не удалось освободить управление кораблём. Оно завершится автоматически.'
+              )
+            : null
+          if (!options.isDisposed()) options.publish()
+        }
       }
     })
+  }
+
+  const clearAfterServerRevocation = (): void => {
+    controlLeaseGeneration += 1
+    cancelPendingHostApply()
+    setCredential(null)
+    controlLeaseReleaseRequested = false
+    controlLeaseStatus = 'idle'
+    controlLeaseError = null
+    if (!options.isDisposed()) options.publish()
   }
 
   const getStatusMessage = (context: ControlLeaseMessageContext): PlayCanvasWidgetText =>
@@ -535,6 +560,7 @@ export const createWidgetControlLeaseManager = (options: WidgetControlLeaseManag
     isReleaseRequested: () => controlLeaseReleaseRequested,
     acquire,
     release,
+    clearAfterServerRevocation,
     clearTimers
   }
 }

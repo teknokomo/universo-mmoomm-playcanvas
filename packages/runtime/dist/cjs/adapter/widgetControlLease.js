@@ -123,6 +123,7 @@ const createWidgetControlLeaseManager = (options) => {
     let controlLeaseRenewTimer = null;
     let controlLeaseExpiryTimer = null;
     let pendingHostAcknowledgementOperationId = null;
+    let controlLeaseGeneration = 0;
     const hasUnexpiredLease = () => Boolean(controlLease && controlLease.leaseExpiresAtMs > Date.now());
     const clearTimers = () => {
         if (controlLeaseRenewTimer)
@@ -194,6 +195,7 @@ const createWidgetControlLeaseManager = (options) => {
     const renewLease = (expectedLease) => {
         if (options.isDisposed() || controlLeaseReleaseRequested || controlLease !== expectedLease)
             return;
+        const generation = controlLeaseGeneration;
         if (expectedLease.leaseExpiresAtMs <= Date.now()) {
             expireLease(expectedLease);
             return;
@@ -201,8 +203,9 @@ const createWidgetControlLeaseManager = (options) => {
         controlLeaseStatus = 'renewing';
         options.publish();
         void enqueueCommand(async () => {
-            if (options.isDisposed() || controlLeaseReleaseRequested || controlLease !== expectedLease)
+            if (generation !== controlLeaseGeneration || options.isDisposed() || controlLeaseReleaseRequested || controlLease !== expectedLease) {
                 return;
+            }
             try {
                 const widgetId = options.widgetId;
                 if (!widgetId)
@@ -221,6 +224,8 @@ const createWidgetControlLeaseManager = (options) => {
                         fencingToken: expectedLease.fencingToken
                     }
                 }, widgetId);
+                if (generation !== controlLeaseGeneration)
+                    return;
                 const renewedLease = parseControlLeaseResponse(raw, operationId, 'mmoomm.control.renew', {
                     controllerId: expectedLease.controllerId,
                     shipId: expectedLease.shipId,
@@ -234,7 +239,7 @@ const createWidgetControlLeaseManager = (options) => {
                     return;
                 }
                 await waitForHostApply(operationId, renewedLease);
-                if (controlLeaseReleaseRequested || options.isDisposed())
+                if (generation !== controlLeaseGeneration || controlLeaseReleaseRequested || options.isDisposed())
                     return;
                 setCredential(renewedLease, true);
                 controlLeaseStatus = 'active';
@@ -243,6 +248,8 @@ const createWidgetControlLeaseManager = (options) => {
                 options.publish();
             }
             catch {
+                if (generation !== controlLeaseGeneration)
+                    return;
                 if (controlLeaseReleaseRequested)
                     return;
                 if (controlLease === expectedLease && expectedLease.leaseExpiresAtMs > Date.now()) {
@@ -282,6 +289,7 @@ const createWidgetControlLeaseManager = (options) => {
     const acquire = () => {
         if (!canAcquire())
             return;
+        const generation = controlLeaseGeneration;
         if (controlLease && controlLease.leaseExpiresAtMs <= Date.now())
             setCredential(null);
         controlLeaseStatus = 'acquiring';
@@ -290,7 +298,7 @@ const createWidgetControlLeaseManager = (options) => {
         void enqueueCommand(async () => {
             let acquiredLease = null;
             try {
-                if (controlLeaseReleaseRequested || options.isDisposed())
+                if (generation !== controlLeaseGeneration || controlLeaseReleaseRequested || options.isDisposed())
                     return;
                 const widgetId = options.widgetId;
                 if (!widgetId)
@@ -308,6 +316,8 @@ const createWidgetControlLeaseManager = (options) => {
                     commandName: 'mmoomm.control.acquire',
                     payload: { controllerId }
                 }, widgetId);
+                if (generation !== controlLeaseGeneration)
+                    return;
                 const lease = parseControlLeaseResponse(raw, operationId, 'mmoomm.control.acquire', { controllerId });
                 if (!lease)
                     throw new Error('Control lease response validation failed.');
@@ -321,7 +331,7 @@ const createWidgetControlLeaseManager = (options) => {
                     return;
                 }
                 await waitForHostApply(operationId, lease);
-                if (controlLeaseReleaseRequested || options.isDisposed() || controlLease !== lease)
+                if (generation !== controlLeaseGeneration || controlLeaseReleaseRequested || options.isDisposed() || controlLease !== lease)
                     return;
                 controlLeaseRoomApplied = true;
                 controlLeaseStatus = 'active';
@@ -330,6 +340,8 @@ const createWidgetControlLeaseManager = (options) => {
                 options.publish();
             }
             catch {
+                if (generation !== controlLeaseGeneration)
+                    return;
                 if (controlLeaseReleaseRequested || options.isDisposed())
                     return;
                 if (acquiredLease && controlLease === acquiredLease && !controlLeaseRoomApplied) {
@@ -350,6 +362,7 @@ const createWidgetControlLeaseManager = (options) => {
         if (controlLeaseReleaseRequested || (!controlLease && controlLeaseStatus !== 'acquiring' && controlLeaseStatus !== 'renewing')) {
             return;
         }
+        const generation = controlLeaseGeneration;
         controlLeaseReleaseRequested = true;
         cancelPendingHostApply();
         clearTimers();
@@ -357,6 +370,8 @@ const createWidgetControlLeaseManager = (options) => {
         controlLeaseStatus = 'releasing';
         options.publish();
         void enqueueCommand(async () => {
+            if (generation !== controlLeaseGeneration)
+                return;
             const lease = controlLease;
             if (!lease) {
                 controlLeaseReleaseRequested = false;
@@ -384,6 +399,8 @@ const createWidgetControlLeaseManager = (options) => {
                         fencingToken: lease.fencingToken
                     }
                 }, widgetId);
+                if (generation !== controlLeaseGeneration)
+                    return;
                 if (!parseControlLeaseResponse(raw, operationId, 'mmoomm.control.revoke', {
                     controllerId: lease.controllerId,
                     shipId: lease.shipId,
@@ -393,19 +410,32 @@ const createWidgetControlLeaseManager = (options) => {
                 }
             }
             catch {
-                releaseFailed = true;
+                if (generation === controlLeaseGeneration)
+                    releaseFailed = true;
             }
             finally {
-                setCredential(null);
-                controlLeaseReleaseRequested = false;
-                controlLeaseStatus = releaseFailed ? 'error' : 'idle';
-                controlLeaseError = releaseFailed
-                    ? (0, exports.controlLeaseText)('playcanvasCanvas.control.releaseFailed', 'Ship control could not be released. It will expire automatically.', 'Не удалось освободить управление кораблём. Оно завершится автоматически.')
-                    : null;
-                if (!options.isDisposed())
-                    options.publish();
+                if (generation === controlLeaseGeneration) {
+                    setCredential(null);
+                    controlLeaseReleaseRequested = false;
+                    controlLeaseStatus = releaseFailed ? 'error' : 'idle';
+                    controlLeaseError = releaseFailed
+                        ? (0, exports.controlLeaseText)('playcanvasCanvas.control.releaseFailed', 'Ship control could not be released. It will expire automatically.', 'Не удалось освободить управление кораблём. Оно завершится автоматически.')
+                        : null;
+                    if (!options.isDisposed())
+                        options.publish();
+                }
             }
         });
+    };
+    const clearAfterServerRevocation = () => {
+        controlLeaseGeneration += 1;
+        cancelPendingHostApply();
+        setCredential(null);
+        controlLeaseReleaseRequested = false;
+        controlLeaseStatus = 'idle';
+        controlLeaseError = null;
+        if (!options.isDisposed())
+            options.publish();
     };
     const getStatusMessage = (context) => controlLeaseError ??
         (controlLeaseStatus === 'acquiring'
@@ -430,6 +460,7 @@ const createWidgetControlLeaseManager = (options) => {
         isReleaseRequested: () => controlLeaseReleaseRequested,
         acquire,
         release,
+        clearAfterServerRevocation,
         clearTimers
     };
 };

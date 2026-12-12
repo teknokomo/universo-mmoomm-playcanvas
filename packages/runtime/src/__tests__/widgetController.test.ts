@@ -199,6 +199,39 @@ describe('MMOOMM product widget controller', () => {
     }
   })
 
+  it('clears a server-revoked lease without sending a stale release command', async () => {
+    const createUuidV7 = createUuidV7Sequence([leaseControllerId, leaseOperationId])
+    const request = vi.fn(async (input: PlayCanvasWidgetApiRequest) => {
+      const body = input.body as { operationId: string; commandName: string }
+      return controlCommandResponse(body)
+    })
+    const { controller } = createController(request, undefined, { canControlScene: true, createUuidV7 })
+
+    try {
+      controller.setRealtimeStatus('connected')
+      controller.setLocalShipAssigned(true)
+      controller.dispatch({ type: 'activate', actionId: 'acquire-control' })
+      await vi.waitFor(() => expect(controller.getControlCredential()).toEqual({ controllerId: leaseControllerId, fencingToken: 1 }))
+
+      controller.clearControlLeaseAfterServerRevocation()
+      controller.setLocalShipAssigned(false)
+
+      expect(controller.getControlCredential()).toBeNull()
+      expect(request).toHaveBeenCalledTimes(1)
+      expect(controller.getSnapshot().hud.items.find((item) => item.id === 'control-lease')?.message).toMatchObject({
+        localized: {
+          en: 'Waiting for your ship…',
+          ru: 'Ожидаем ваш корабль…'
+        }
+      })
+
+      controller.setLocalShipAssigned(true)
+      expect(controller.getSnapshot().actions.find((action) => action.id === 'acquire-control')?.disabled).toBe(false)
+    } finally {
+      controller.dispose()
+    }
+  })
+
   it('keeps movement locked until the live room confirms the matching lease', async () => {
     const createUuidV7 = createUuidV7Sequence([leaseControllerId, leaseOperationId])
     const request = vi.fn(async (input: PlayCanvasWidgetApiRequest) => {

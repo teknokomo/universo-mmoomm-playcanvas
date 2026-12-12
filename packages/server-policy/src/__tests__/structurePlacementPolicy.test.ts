@@ -89,7 +89,8 @@ describe('MMOOMM structure placement policy', () => {
     expect(result.hostCommands).toMatchObject([
       {
         type: 'compare_and_set_structure_placement_state',
-        expectedRevision: 0
+        expectedRevision: 0,
+        inventoryDebits: [{ itemCode: 'alloy', quantity: 2 }]
       }
     ])
     expect(state.placements).toEqual([])

@@ -14,6 +14,7 @@ export interface MmoommRingoConversation {
   workspaceName: string | null
   unreadCount: number
   createdAt: string
+  isSystemEventStream: boolean
 }
 
 export interface MmoommRingoReadState {
@@ -21,13 +22,53 @@ export interface MmoommRingoReadState {
   unreadCount: number
 }
 
-export interface MmoommRingoMessage {
+export type MmoommRingoAttachmentMediaType = 'image/jpeg' | 'image/png' | 'image/webp' | 'application/pdf' | 'text/plain'
+
+export interface MmoommRingoAttachment {
   id: string
+  fileName: string
+  mediaType: MmoommRingoAttachmentMediaType
+  byteSize: number
+  sha256: string
+}
+
+export interface MmoommRingoLocalizedLabel {
+  en: string
+  ru: string
+}
+
+export type MmoommRingoSystemEvent =
+  | { type: 'mission_completed'; missionName: MmoommRingoLocalizedLabel; rewardLabel?: MmoommRingoLocalizedLabel }
+  | { type: 'organization_member_joined'; organizationName: MmoommRingoLocalizedLabel; memberName: MmoommRingoLocalizedLabel }
+
+export interface MmoommRingoAttachmentUpload {
+  fileName: string
+  mediaType: MmoommRingoAttachmentMediaType
+  content: Uint8Array
+}
+
+interface MmoommRingoMessageBase {
+  id: string
+  conversationId: string
   sequence: string
-  sender: 'self' | 'other'
-  content: string
   createdAt: string
 }
+
+export type MmoommRingoMessage =
+  | (MmoommRingoMessageBase & {
+      messageType: 'user'
+      sender: 'self' | 'other'
+      content: string
+      systemEvent: null
+      attachments: readonly MmoommRingoAttachment[]
+    })
+  | (MmoommRingoMessageBase & {
+      messageType: 'system'
+      sender: 'system'
+      content: ''
+      systemEvent: MmoommRingoSystemEvent
+      attachments: readonly MmoommRingoAttachment[]
+    })
 
 export interface MmoommRingoParticipant {
   userId: string
@@ -59,7 +100,13 @@ export interface MmoommRingoClient {
   }): Promise<MmoommRingoPage<MmoommRingoParticipant>>
   listEligibleParticipants(input: { conversationId: string; search: string }): Promise<readonly MmoommRingoEligibleParticipant[]>
   addParticipant(input: { conversationId: string; participantUserId: string }): Promise<MmoommRingoParticipant>
-  sendMessage(input: { conversationId: string; content: string; idempotencyKey: string }): Promise<MmoommRingoMessage>
+  sendMessage(input: {
+    conversationId: string
+    content: string
+    idempotencyKey: string
+    attachment?: MmoommRingoAttachmentUpload
+  }): Promise<MmoommRingoMessage>
+  downloadAttachment(input: { conversationId: string; attachmentId: string }): Promise<Uint8Array>
   createOperationId(): string
   dispose?(): void
 }
@@ -69,6 +116,15 @@ export interface MmoommRingoPanelHandle {
 }
 
 const MAX_MESSAGE_LENGTH = 20000
+const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024
+const MAX_ATTACHMENT_FILE_NAME_LENGTH = 180
+const RINGO_ATTACHMENT_MEDIA_TYPES: readonly MmoommRingoAttachmentMediaType[] = [
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'application/pdf',
+  'text/plain'
+]
 const PAGE_SIZE = 50
 const PARTICIPANT_PAGE_SIZE = 100
 const POLL_INTERVAL_MS = 15000
@@ -80,42 +136,92 @@ const isValidPositiveSequence = (value: string): boolean =>
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
+const validConversation = (value: unknown): value is MmoommRingoConversation =>
+  isRecord(value) &&
+  typeof value.id === 'string' &&
+  value.id.length <= 64 &&
+  typeof value.providerApplicationId === 'string' &&
+  value.providerApplicationId.length <= 64 &&
+  typeof value.providerName === 'string' &&
+  value.providerName.length <= 120 &&
+  (value.workspaceName === null || (typeof value.workspaceName === 'string' && value.workspaceName.length <= 120)) &&
+  Number.isSafeInteger(value.unreadCount) &&
+  (value.unreadCount as number) >= 0 &&
+  typeof value.createdAt === 'string' &&
+  typeof value.isSystemEventStream === 'boolean'
+
 const validConversationPage = (value: unknown): value is MmoommRingoPage<MmoommRingoConversation> =>
   isRecord(value) &&
   Array.isArray(value.items) &&
   value.items.length <= PAGE_SIZE &&
-  value.items.every(
-    (item) =>
-      isRecord(item) &&
-      typeof item.id === 'string' &&
-      item.id.length <= 64 &&
-      typeof item.providerApplicationId === 'string' &&
-      item.providerApplicationId.length <= 64 &&
-      typeof item.providerName === 'string' &&
-      item.providerName.length <= 120 &&
-      (item.workspaceName === null || (typeof item.workspaceName === 'string' && item.workspaceName.length <= 120)) &&
-      Number.isSafeInteger(item.unreadCount) &&
-      (item.unreadCount as number) >= 0 &&
-      typeof item.createdAt === 'string'
-  ) &&
+  value.items.every(validConversation) &&
   (value.nextCursor === null || (typeof value.nextCursor === 'string' && value.nextCursor.length <= 512))
+
+const validLocalizedLabel = (value: unknown): value is MmoommRingoLocalizedLabel =>
+  isRecord(value) &&
+  ['en', 'ru'].every((locale) => {
+    const label = value[locale]
+    return typeof label === 'string' && label.trim().length > 0 && label.length <= MAX_ATTACHMENT_FILE_NAME_LENGTH
+  })
+
+const validSystemEvent = (value: unknown): value is MmoommRingoSystemEvent => {
+  if (!isRecord(value)) return false
+  if (value.type === 'mission_completed') {
+    return validLocalizedLabel(value.missionName) && (value.rewardLabel === undefined || validLocalizedLabel(value.rewardLabel))
+  }
+  return value.type === 'organization_member_joined' && validLocalizedLabel(value.organizationName) && validLocalizedLabel(value.memberName)
+}
+
+const validAttachment = (value: unknown): value is MmoommRingoAttachment =>
+  isRecord(value) &&
+  typeof value.id === 'string' &&
+  UUID_V7_PATTERN.test(value.id) &&
+  typeof value.fileName === 'string' &&
+  value.fileName.trim().length > 0 &&
+  value.fileName.length <= MAX_ATTACHMENT_FILE_NAME_LENGTH &&
+  RINGO_ATTACHMENT_MEDIA_TYPES.includes(value.mediaType as MmoommRingoAttachmentMediaType) &&
+  Number.isSafeInteger(value.byteSize) &&
+  (value.byteSize as number) > 0 &&
+  (value.byteSize as number) <= MAX_ATTACHMENT_BYTES &&
+  typeof value.sha256 === 'string' &&
+  /^[a-f0-9]{64}$/u.test(value.sha256)
+
+const validMessage = (value: unknown): value is MmoommRingoMessage => {
+  if (
+    !isRecord(value) ||
+    typeof value.id !== 'string' ||
+    value.id.length > 64 ||
+    typeof value.conversationId !== 'string' ||
+    value.conversationId.length > 64 ||
+    typeof value.sequence !== 'string' ||
+    !isValidPositiveSequence(value.sequence) ||
+    typeof value.createdAt !== 'string' ||
+    !Array.isArray(value.attachments) ||
+    value.attachments.length > 1 ||
+    !value.attachments.every(validAttachment)
+  ) {
+    return false
+  }
+
+  if (value.messageType === 'system') {
+    return value.sender === 'system' && value.content === '' && validSystemEvent(value.systemEvent) && value.attachments.length === 0
+  }
+
+  return (
+    value.messageType === 'user' &&
+    (value.sender === 'self' || value.sender === 'other') &&
+    typeof value.content === 'string' &&
+    value.content.trim().length > 0 &&
+    value.content.length <= MAX_MESSAGE_LENGTH &&
+    value.systemEvent === null
+  )
+}
 
 const validMessagePage = (value: unknown): value is MmoommRingoPage<MmoommRingoMessage> =>
   isRecord(value) &&
   Array.isArray(value.items) &&
   value.items.length <= PAGE_SIZE &&
-  value.items.every(
-    (item) =>
-      isRecord(item) &&
-      typeof item.id === 'string' &&
-      item.id.length <= 64 &&
-      typeof item.sequence === 'string' &&
-      isValidPositiveSequence(item.sequence) &&
-      (item.sender === 'self' || item.sender === 'other') &&
-      typeof item.content === 'string' &&
-      item.content.length <= MAX_MESSAGE_LENGTH &&
-      typeof item.createdAt === 'string'
-  ) &&
+  value.items.every(validMessage) &&
   (value.nextCursor === null || (typeof value.nextCursor === 'string' && value.nextCursor.length <= 512))
 
 const validReadState = (value: unknown): value is MmoommRingoReadState =>
@@ -195,6 +301,42 @@ const newestFirst = <T extends { sequence: string }>(items: readonly T[]): T[] =
       return 0
     }
   })
+
+const sameBytes = (left: Uint8Array, right: Uint8Array): boolean => {
+  if (left.byteLength !== right.byteLength) return false
+  for (let index = 0; index < left.byteLength; index += 1) {
+    if (left[index] !== right[index]) return false
+  }
+  return true
+}
+
+const isByteArray = (value: unknown): value is Uint8Array =>
+  ArrayBuffer.isView(value) && Object.prototype.toString.call(value) === '[object Uint8Array]'
+
+const formatAttachmentSize = (byteSize: number, locale: MmoommBrowserUiLocale): string => {
+  const numberLocale = locale === 'ru' ? 'ru-RU' : 'en-US'
+  if (byteSize >= 1024 * 1024) {
+    return `${new Intl.NumberFormat(numberLocale, { maximumFractionDigits: 1 }).format(byteSize / (1024 * 1024))} ${localizeUiText(
+      'ringoMiB',
+      locale
+    )}`
+  }
+  if (byteSize >= 1024) {
+    return `${new Intl.NumberFormat(numberLocale, { maximumFractionDigits: 1 }).format(byteSize / 1024)} ${localizeUiText(
+      'ringoKiB',
+      locale
+    )}`
+  }
+  return `${new Intl.NumberFormat(numberLocale).format(byteSize)} ${localizeUiText('ringoBytes', locale)}`
+}
+
+const systemEventText = (event: MmoommRingoSystemEvent, locale: MmoommBrowserUiLocale): string => {
+  if (event.type === 'mission_completed') {
+    const missionText = `${localizeUiText('ringoMissionCompleted', locale)}: ${event.missionName[locale]}`
+    return event.rewardLabel ? `${missionText} · ${localizeUiText('ringoReward', locale)}: ${event.rewardLabel[locale]}` : missionText
+  }
+  return `${event.memberName[locale]} ${localizeUiText('ringoJoinedOrganization', locale)} «${event.organizationName[locale]}»`
+}
 
 export const createMmoommRingoPanel = (options: {
   container: HTMLElement
@@ -294,11 +436,33 @@ export const createMmoommRingoPanel = (options: {
   input.autocomplete = 'off'
   input.disabled = true
   composerLabel.appendChild(input)
+  const composerTools = createElement(document, 'div', 'mmoomm-browser-ui__ringo-composer-tools')
+  const attachmentInput = createElement(document, 'input', 'mmoomm-browser-ui__ringo-file-input')
+  attachmentInput.type = 'file'
+  attachmentInput.accept = RINGO_ATTACHMENT_MEDIA_TYPES.join(',')
+  attachmentInput.tabIndex = -1
+  attachmentInput.hidden = true
+  attachmentInput.disabled = true
+  const attachmentButton = new Button({ text: localizeUiText('ringoAttachFile', locale) })
+  const attachmentButtonElement = attachmentButton.dom as HTMLButtonElement
+  attachmentButtonElement.classList.add('mmoomm-browser-ui__ringo-attachment-button')
+  attachmentButtonElement.type = 'button'
+  attachmentButtonElement.disabled = true
+  const attachmentPreview = createElement(document, 'div', 'mmoomm-browser-ui__ringo-attachment-preview')
+  attachmentPreview.setAttribute('role', 'status')
+  attachmentPreview.setAttribute('aria-live', 'polite')
+  attachmentPreview.hidden = true
+  const attachmentRemoveButton = new Button({ text: localizeUiText('ringoRemoveAttachment', locale) })
+  const attachmentRemoveElement = attachmentRemoveButton.dom as HTMLButtonElement
+  attachmentRemoveElement.classList.add('mmoomm-browser-ui__ringo-attachment-button')
+  attachmentRemoveElement.type = 'button'
+  attachmentRemoveElement.hidden = true
+  composerTools.append(attachmentButtonElement, attachmentInput, attachmentPreview, attachmentRemoveElement)
   const send = new Button({ text: localizeUiText('ringoSend', locale) })
   const sendElement = send.dom as HTMLButtonElement
   sendElement.type = 'submit'
   sendElement.disabled = true
-  composer.append(composerLabel, sendElement)
+  composer.append(composerLabel, composerTools, sendElement)
 
   thread.append(threadTitle, participantsSection, olderElement, messages, composer)
   content.append(sidebar, thread)
@@ -323,11 +487,18 @@ export const createMmoommRingoPanel = (options: {
   let sending = false
   let refreshing = false
   let startingProviderId: string | null = null
-  let pendingSend: { body: string; key: string } | null = null
+  let selectedAttachment: File | null = null
+  let pendingSend: { conversationId: string; body: string; key: string; attachment: MmoommRingoAttachmentUpload | null } | null = null
   const invitingParticipantIds = new Set<string>()
   const conversationControls: Button[] = []
   const providerControls: Button[] = []
   const eligibleParticipantControls: Button[] = []
+  const attachmentControls = [attachmentButton, attachmentRemoveButton]
+  const downloadControls: Array<{ control: Button; element: HTMLButtonElement; onClick: () => void }> = []
+  const downloadingAttachmentIds = new Set<string>()
+  const objectUrls = new Set<string>()
+  const objectUrlTimers = new Map<string, number>()
+  const urlApi = document.defaultView?.URL ?? URL
 
   const setStatus = (value: string, tone: 'default' | 'error' | 'success' = 'default'): void => {
     status.textContent = value
@@ -335,8 +506,30 @@ export const createMmoommRingoPanel = (options: {
   }
 
   const setComposerEnabled = (enabled: boolean): void => {
-    input.disabled = !enabled || sending
-    sendElement.disabled = !enabled || sending || input.value.trim().length === 0
+    const canCompose = enabled && selectedConversation !== null && !selectedConversation.isSystemEventStream
+    input.disabled = !canCompose || sending
+    attachmentInput.disabled = !canCompose || sending
+    attachmentButtonElement.disabled = !canCompose || sending
+    attachmentRemoveElement.disabled = !canCompose || sending || !selectedAttachment
+    sendElement.disabled = !canCompose || sending || input.value.trim().length === 0
+  }
+
+  const renderSelectedAttachment = (): void => {
+    if (!selectedAttachment) {
+      attachmentPreview.replaceChildren()
+      attachmentPreview.hidden = true
+      attachmentRemoveElement.hidden = true
+      attachmentRemoveElement.disabled = true
+      return
+    }
+    const name = createElement(document, 'span', 'mmoomm-browser-ui__ringo-attachment-name')
+    name.textContent = selectedAttachment.name.trim()
+    const size = createElement(document, 'span', 'mmoomm-browser-ui__ringo-attachment-size')
+    size.textContent = formatAttachmentSize(selectedAttachment.size, locale)
+    attachmentPreview.replaceChildren(name, size)
+    attachmentPreview.hidden = false
+    attachmentRemoveElement.hidden = false
+    attachmentRemoveElement.disabled = sending || selectedConversation === null
   }
 
   const conversationLabel = (conversation: MmoommRingoConversation): string => {
@@ -401,21 +594,117 @@ export const createMmoommRingoPanel = (options: {
     olderConversationsElement.hidden = conversationCursor === null
   }
 
+  const revokeObjectUrl = (url: string): void => {
+    const timer = objectUrlTimers.get(url)
+    if (timer !== undefined) document.defaultView?.clearTimeout(timer)
+    objectUrlTimers.delete(url)
+    if (!objectUrls.delete(url)) return
+    urlApi.revokeObjectURL(url)
+  }
+
+  const clearDownloadControls = (): void => {
+    for (const { control, element, onClick } of downloadControls.splice(0)) {
+      element.removeEventListener('click', onClick)
+      control.destroy()
+    }
+  }
+
+  const downloadAttachment = async (
+    conversationId: string,
+    attachment: MmoommRingoAttachment,
+    button: HTMLButtonElement
+  ): Promise<void> => {
+    if (disposed || downloadingAttachmentIds.has(attachment.id)) return
+    downloadingAttachmentIds.add(attachment.id)
+    button.disabled = true
+    setStatus(localizeUiText('ringoAttachmentDownloading', locale))
+    try {
+      const bytes = await client.downloadAttachment({ conversationId, attachmentId: attachment.id })
+      if (disposed) return
+      if (!isByteArray(bytes) || bytes.byteLength !== attachment.byteSize || bytes.byteLength > MAX_ATTACHMENT_BYTES) {
+        throw new Error('invalid attachment response')
+      }
+      const crypto = document.defaultView?.crypto
+      if (!crypto?.subtle) throw new Error('SHA-256 is unavailable')
+      const digest = await crypto.subtle.digest('SHA-256', bytes.slice().buffer as ArrayBuffer)
+      if (disposed) return
+      const sha256 = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')
+      if (sha256 !== attachment.sha256) throw new Error('attachment integrity mismatch')
+      const blob = new Blob([bytes.slice().buffer as ArrayBuffer], { type: attachment.mediaType })
+      const objectUrl = urlApi.createObjectURL(blob)
+      if (!objectUrl.startsWith('blob:')) {
+        urlApi.revokeObjectURL(objectUrl)
+        throw new Error('invalid download URL')
+      }
+      objectUrls.add(objectUrl)
+      const view = document.defaultView
+      if (view) {
+        const timer = view.setTimeout(() => revokeObjectUrl(objectUrl), 1000)
+        objectUrlTimers.set(objectUrl, timer)
+      }
+      const anchor = createElement(document, 'a')
+      anchor.href = objectUrl
+      anchor.download = attachment.fileName
+      anchor.rel = 'noopener'
+      anchor.style.position = 'fixed'
+      anchor.style.insetInlineStart = '-10000px'
+      document.body.appendChild(anchor)
+      try {
+        anchor.click()
+      } finally {
+        anchor.remove()
+      }
+      if (!view) revokeObjectUrl(objectUrl)
+      setStatus('', 'default')
+    } catch {
+      if (!disposed) setStatus(localizeUiText('ringoAttachmentDownloadFailed', locale), 'error')
+    } finally {
+      downloadingAttachmentIds.delete(attachment.id)
+      if (!disposed) button.disabled = false
+    }
+  }
+
   const renderMessages = (scrollToEnd = false): void => {
     const previousScrollBottom = messages.scrollHeight - messages.scrollTop - messages.clientHeight
+    clearDownloadControls()
     messages.replaceChildren()
     for (const message of visibleMessages) {
       const article = createElement(document, 'article', 'mmoomm-browser-ui__ringo-message')
+      article.dataset.messageType = message.messageType
       const header = createElement(document, 'div', 'mmoomm-browser-ui__ringo-message-header')
       const sender = createElement(document, 'strong', 'mmoomm-browser-ui__ringo-sender')
-      sender.textContent = localizeUiText(message.sender === 'self' ? 'ringoYou' : 'ringoOther', locale)
+      sender.textContent = localizeUiText(
+        message.messageType === 'system' ? 'ringoSystem' : message.sender === 'self' ? 'ringoYou' : 'ringoOther',
+        locale
+      )
       const time = createElement(document, 'time', 'mmoomm-browser-ui__ringo-time')
       time.dateTime = message.createdAt
       time.textContent = formatMessageTime(message.createdAt, locale)
       header.append(sender, time)
       const body = createElement(document, 'p', 'mmoomm-browser-ui__ringo-message-body')
-      body.textContent = message.content
+      body.textContent = message.messageType === 'system' ? systemEventText(message.systemEvent, locale) : message.content
       article.append(header, body)
+      if (message.attachments.length > 0) {
+        const attachmentList = createElement(document, 'div', 'mmoomm-browser-ui__ringo-attachments')
+        for (const attachment of message.attachments) {
+          const row = createElement(document, 'div', 'mmoomm-browser-ui__ringo-attachment-download')
+          const name = createElement(document, 'span', 'mmoomm-browser-ui__ringo-attachment-name')
+          name.textContent = attachment.fileName
+          const size = createElement(document, 'span', 'mmoomm-browser-ui__ringo-attachment-size')
+          size.textContent = formatAttachmentSize(attachment.byteSize, locale)
+          const control = new Button({ text: localizeUiText('ringoDownloadAttachment', locale) })
+          const element = control.dom as HTMLButtonElement
+          element.classList.add('mmoomm-browser-ui__ringo-attachment-button')
+          element.type = 'button'
+          element.setAttribute('aria-label', `${localizeUiText('ringoDownloadAttachment', locale)}: ${attachment.fileName}`)
+          const onClick = (): void => void downloadAttachment(message.conversationId, attachment, element)
+          element.addEventListener('click', onClick)
+          row.append(name, size, element)
+          attachmentList.appendChild(row)
+          downloadControls.push({ control, element, onClick })
+        }
+        article.appendChild(attachmentList)
+      }
       messages.appendChild(article)
     }
     if (scrollToEnd || previousScrollBottom <= 32) messages.scrollTop = messages.scrollHeight
@@ -426,7 +715,8 @@ export const createMmoommRingoPanel = (options: {
       ? conversationLabel(selectedConversation)
       : localizeUiText('ringoSelectConversation', locale)
     setComposerEnabled(selectedConversation !== null)
-    participantsSection.hidden = selectedConversation === null
+    participantsSection.hidden = selectedConversation === null || selectedConversation.isSystemEventStream
+    composer.hidden = selectedConversation?.isSystemEventStream === true
     olderElement.hidden = olderCursor === null
     renderMessages()
   }
@@ -471,7 +761,7 @@ export const createMmoommRingoPanel = (options: {
 
   const loadParticipants = async (append = false): Promise<void> => {
     const conversation = selectedConversation
-    if (!conversation || (append && !participantCursor)) return
+    if (!conversation || conversation.isSystemEventStream || (append && !participantCursor)) return
     const requestId = ++participantRequest
     const cursor = append ? participantCursor : null
     try {
@@ -499,7 +789,7 @@ export const createMmoommRingoPanel = (options: {
   const searchEligibleParticipants = async (): Promise<void> => {
     const conversation = selectedConversation
     const search = participantSearchInput.value.trim()
-    if (!conversation || search.length < 2 || search.length > 120) return
+    if (!conversation || conversation.isSystemEventStream || search.length < 2 || search.length > 120) return
     const requestId = ++participantSearchRequest
     hasParticipantSearch = true
     participantSearchButtonElement.disabled = true
@@ -529,7 +819,7 @@ export const createMmoommRingoPanel = (options: {
 
   const inviteParticipant = async (participant: MmoommRingoEligibleParticipant): Promise<void> => {
     const conversation = selectedConversation
-    if (!conversation || invitingParticipantIds.has(participant.userId)) return
+    if (!conversation || conversation.isSystemEventStream || invitingParticipantIds.has(participant.userId)) return
     invitingParticipantIds.add(participant.userId)
     renderEligibleParticipants()
     participantStatus.textContent = localizeUiText('ringoInvitingParticipant', locale)
@@ -563,6 +853,9 @@ export const createMmoommRingoPanel = (options: {
     const isNewConversation = selectedConversation?.id !== conversation.id
     if (isNewConversation) {
       pendingSend = null
+      selectedAttachment = null
+      attachmentInput.value = ''
+      renderSelectedAttachment()
       visibleMessages = []
       olderCursor = null
     }
@@ -579,7 +872,7 @@ export const createMmoommRingoPanel = (options: {
     if (isNewConversation) input.value = ''
     renderConversations()
     renderSelectedConversation()
-    void loadParticipants()
+    if (!conversation.isSystemEventStream) void loadParticipants()
     const requestId = ++messageRequest
     setStatus(localizeUiText('ringoLoadingHistory', locale))
     try {
@@ -652,7 +945,8 @@ export const createMmoommRingoPanel = (options: {
       await Promise.all([loadProviders(), loadConversations()])
       if (selectedConversation) {
         const wasAtBottom = messages.scrollHeight - messages.scrollTop - messages.clientHeight <= 32
-        await selectConversation(selectedConversation, wasAtBottom)
+        const refreshedConversation = conversations.find(({ id }) => id === selectedConversation?.id) ?? selectedConversation
+        await selectConversation(refreshedConversation, wasAtBottom)
       } else setStatus('', 'default')
     } catch {
       if (!disposed) setStatus(localizeUiText('ringoUnavailable', locale), 'error')
@@ -669,7 +963,8 @@ export const createMmoommRingoPanel = (options: {
     setStatus(localizeUiText('ringoStartingConversation', locale))
     try {
       const conversation = await client.createConversation(provider.providerApplicationId)
-      if (disposed || !isRecord(conversation) || typeof conversation.id !== 'string') return
+      if (disposed) return
+      if (!validConversation(conversation)) throw new Error('invalid response')
       await loadConversations()
       await selectConversation(conversation)
     } catch {
@@ -710,47 +1005,83 @@ export const createMmoommRingoPanel = (options: {
     event.preventDefault()
     const conversation = selectedConversation
     const body = input.value.trim()
-    if (!conversation || !body || body.length > MAX_MESSAGE_LENGTH || sending) return
-    if (!pendingSend || pendingSend.body !== body) {
-      let key: string
-      try {
-        key = client.createOperationId()
-      } catch {
-        setStatus(localizeUiText('ringoSendFailed', locale), 'error')
-        return
-      }
-      if (!UUID_V7_PATTERN.test(key)) {
-        setStatus(localizeUiText('ringoSendFailed', locale), 'error')
-        return
-      }
-      pendingSend = { body, key }
-    }
+    if (!conversation || conversation.isSystemEventStream || !body || body.length > MAX_MESSAGE_LENGTH || sending) return
     sending = true
     setComposerEnabled(true)
     sendElement.disabled = true
     setStatus(localizeUiText('ringoSending', locale))
     try {
-      const message = await client.sendMessage({
+      let attachment: MmoommRingoAttachmentUpload | null = null
+      if (selectedAttachment) {
+        const file = selectedAttachment
+        if (!RINGO_ATTACHMENT_MEDIA_TYPES.includes(file.type as MmoommRingoAttachmentMediaType)) {
+          throw new Error('unsupported attachment type')
+        }
+        const fileName = file.name.trim()
+        if (!fileName || fileName.length > MAX_ATTACHMENT_FILE_NAME_LENGTH || file.size < 1 || file.size > MAX_ATTACHMENT_BYTES) {
+          throw new Error('invalid attachment metadata')
+        }
+        const content = new Uint8Array(await file.arrayBuffer())
+        if (disposed || selectedConversation?.id !== conversation.id) return
+        if (content.byteLength !== file.size || content.byteLength < 1 || content.byteLength > MAX_ATTACHMENT_BYTES) {
+          throw new Error('invalid attachment bytes')
+        }
+        attachment = {
+          fileName,
+          mediaType: file.type as MmoommRingoAttachmentMediaType,
+          content
+        }
+      }
+
+      const canReusePendingKey =
+        pendingSend !== null &&
+        pendingSend.conversationId === conversation.id &&
+        pendingSend.body === body &&
+        ((pendingSend.attachment === null && attachment === null) ||
+          (pendingSend.attachment !== null &&
+            attachment !== null &&
+            pendingSend.attachment.fileName === attachment.fileName &&
+            pendingSend.attachment.mediaType === attachment.mediaType &&
+            sameBytes(pendingSend.attachment.content, attachment.content)))
+      if (!canReusePendingKey) {
+        let key: string
+        try {
+          key = client.createOperationId()
+        } catch {
+          setStatus(localizeUiText('ringoSendFailed', locale), 'error')
+          return
+        }
+        if (!UUID_V7_PATTERN.test(key)) {
+          setStatus(localizeUiText('ringoSendFailed', locale), 'error')
+          return
+        }
+        pendingSend = {
+          conversationId: conversation.id,
+          body,
+          key,
+          attachment: attachment ? { ...attachment, content: attachment.content.slice() } : null
+        }
+      }
+
+      const pending = pendingSend
+      if (!pending) throw new Error('missing Ringo send operation')
+      const request = {
         conversationId: conversation.id,
         content: body,
-        idempotencyKey: pendingSend.key
-      })
+        idempotencyKey: pending.key,
+        ...(pending.attachment ? { attachment: { ...pending.attachment, content: pending.attachment.content.slice() } } : {})
+      }
+      const message = await client.sendMessage(request)
       if (disposed || selectedConversation?.id !== conversation.id) return
-      if (
-        !isRecord(message) ||
-        typeof message.id !== 'string' ||
-        typeof message.sequence !== 'string' ||
-        !isValidPositiveSequence(message.sequence) ||
-        (message.sender !== 'self' && message.sender !== 'other') ||
-        typeof message.content !== 'string' ||
-        message.content.length > MAX_MESSAGE_LENGTH ||
-        typeof message.createdAt !== 'string'
-      ) {
+      if (!validMessage(message) || message.messageType !== 'user' || message.conversationId !== conversation.id) {
         throw new Error('invalid response')
       }
-      if (!visibleMessages.some(({ id }) => id === message.id)) visibleMessages = [...visibleMessages, message as MmoommRingoMessage]
+      if (!visibleMessages.some(({ id }) => id === message.id)) visibleMessages = [...visibleMessages, message]
       pendingSend = null
       input.value = ''
+      selectedAttachment = null
+      attachmentInput.value = ''
+      renderSelectedAttachment()
       renderMessages(true)
       setStatus('', 'success')
       void loadConversations().catch(() => undefined)
@@ -760,6 +1091,53 @@ export const createMmoommRingoPanel = (options: {
       sending = false
       if (!disposed) setComposerEnabled(selectedConversation !== null)
     }
+  }
+
+  const onChooseAttachment = (): void => {
+    if (!attachmentButtonElement.disabled) attachmentInput.click()
+  }
+  const onAttachmentChange = (): void => {
+    const file = attachmentInput.files?.item(0) ?? null
+    attachmentInput.value = ''
+    if (!file) return
+    if (!file.name.trim() || file.name.trim().length > MAX_ATTACHMENT_FILE_NAME_LENGTH) {
+      selectedAttachment = null
+      pendingSend = null
+      renderSelectedAttachment()
+      setStatus(localizeUiText('ringoAttachmentInvalidName', locale), 'error')
+      return
+    }
+    if (file.size < 1) {
+      selectedAttachment = null
+      pendingSend = null
+      renderSelectedAttachment()
+      setStatus(localizeUiText('ringoAttachmentEmpty', locale), 'error')
+      return
+    }
+    if (file.size > MAX_ATTACHMENT_BYTES) {
+      selectedAttachment = null
+      pendingSend = null
+      renderSelectedAttachment()
+      setStatus(localizeUiText('ringoAttachmentTooLarge', locale), 'error')
+      return
+    }
+    if (!RINGO_ATTACHMENT_MEDIA_TYPES.includes(file.type as MmoommRingoAttachmentMediaType)) {
+      selectedAttachment = null
+      pendingSend = null
+      renderSelectedAttachment()
+      setStatus(localizeUiText('ringoAttachmentUnsupportedType', locale), 'error')
+      return
+    }
+    selectedAttachment = file
+    renderSelectedAttachment()
+    setStatus(localizeUiText('ringoAttachmentReady', locale), 'default')
+  }
+  const onRemoveAttachment = (): void => {
+    selectedAttachment = null
+    pendingSend = null
+    attachmentInput.value = ''
+    renderSelectedAttachment()
+    setStatus('', 'default')
   }
 
   const onRefresh = (): void => void refresh()
@@ -778,7 +1156,9 @@ export const createMmoommRingoPanel = (options: {
   }
   const onSubmit = (event: Event): void => void submitMessage(event as SubmitEvent)
   const onInput = (): void => {
-    sendElement.disabled = sending || selectedConversation === null || input.value.trim().length === 0
+    const body = input.value.trim()
+    if (pendingSend && pendingSend.body !== body) pendingSend = null
+    sendElement.disabled = sending || selectedConversation === null || body.length === 0
   }
   const onDocumentVisibilityChange = (): void => {
     if (document.visibilityState === 'visible') void refresh()
@@ -791,6 +1171,9 @@ export const createMmoommRingoPanel = (options: {
   participantSearchInput.addEventListener('input', onParticipantSearchInput)
   composer.addEventListener('submit', onSubmit)
   input.addEventListener('input', onInput)
+  attachmentButtonElement.addEventListener('click', onChooseAttachment)
+  attachmentInput.addEventListener('change', onAttachmentChange)
+  attachmentRemoveElement.addEventListener('click', onRemoveAttachment)
   document.addEventListener('visibilitychange', onDocumentVisibilityChange)
   const refreshTimer = document.defaultView?.setInterval(() => {
     if (document.visibilityState === 'visible') void refresh()
@@ -814,8 +1197,17 @@ export const createMmoommRingoPanel = (options: {
       participantSearchInput.removeEventListener('input', onParticipantSearchInput)
       composer.removeEventListener('submit', onSubmit)
       input.removeEventListener('input', onInput)
+      attachmentButtonElement.removeEventListener('click', onChooseAttachment)
+      attachmentInput.removeEventListener('change', onAttachmentChange)
+      attachmentRemoveElement.removeEventListener('click', onRemoveAttachment)
       document.removeEventListener('visibilitychange', onDocumentVisibilityChange)
       if (refreshTimer !== undefined) document.defaultView?.clearInterval(refreshTimer)
+      clearDownloadControls()
+      for (const [url, timer] of objectUrlTimers) {
+        document.defaultView?.clearTimeout(timer)
+        objectUrlTimers.delete(url)
+      }
+      for (const url of [...objectUrls]) revokeObjectUrl(url)
       for (const control of conversationControls.splice(0)) control.destroy()
       for (const control of providerControls.splice(0)) control.destroy()
       for (const control of eligibleParticipantControls.splice(0)) control.destroy()
@@ -825,6 +1217,9 @@ export const createMmoommRingoPanel = (options: {
       olderParticipantsButton.destroy()
       participantSearchButton.destroy()
       send.destroy()
+      for (const control of attachmentControls) control.destroy()
+      selectedAttachment = null
+      pendingSend = null
       try {
         client.dispose?.()
       } catch {
