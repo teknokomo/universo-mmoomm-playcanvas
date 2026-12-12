@@ -56,6 +56,42 @@ test('economy nomenclature covers every seeded ship item and station inventory i
   }
 })
 
+test('economy nomenclature mass, volume, and unit match the ship item catalog', () => {
+  const itemCodes = ['ORE', 'ALLOY', 'FUEL', 'POWER_CELL', 'MINING_LASER', 'CARGO_EXPANDER']
+  const seedBlock = (source, marker, code) => {
+    const codeIndex = source.indexOf(`Code: '${code}'`)
+    assert.notEqual(codeIndex, -1, `Missing ${code} seed`)
+    const start = source.lastIndexOf(marker, codeIndex)
+    const end = source.indexOf('\n      }', codeIndex)
+    assert.ok(start >= 0 && end > start, `Could not isolate ${code} seed`)
+    return source.slice(start, end)
+  }
+  const numericField = (block, field, code) => {
+    const match = block.match(new RegExp(`${field}:\\s*([\\d.]+)`, 'u'))
+    assert.ok(match, `Missing ${field} for ${code}`)
+    return Number(match[1])
+  }
+
+  for (const code of itemCodes) {
+    const item = seedBlock(shipOperationsSource, "objectCodename: 'MmoommItemDefinition',", code)
+    const nomenclature = seedBlock(economySource, 'objectCodename: NOMENCLATURE_CODE,', code)
+    const itemUnit = item.match(/UnitCode: '([^']+)'/u)?.[1]
+    const nomenclatureUnit = nomenclature.match(/valueCodename: '([^']+)'/u)?.[1]
+
+    assert.equal(nomenclatureUnit, itemUnit, `Unit mismatch for ${code}`)
+    assert.equal(
+      numericField(nomenclature, 'MassPerUnit', code),
+      numericField(item, 'MassGrams', code) / 1_000,
+      `Mass mismatch for ${code}`
+    )
+    assert.equal(
+      numericField(nomenclature, 'VolumePerUnit', code),
+      numericField(item, 'VolumeMilliliters', code) / 1_000_000,
+      `Volume mismatch for ${code}`
+    )
+  }
+})
+
 test('flight gates use a shared explicit interaction distance measured in meters', () => {
   assert.match(domainSource, /FLIGHT_GATE_INTERACTION_RANGE_METERS\s*=\s*30/u)
   assert.match(domainSource, /codename: 'InteractionRange', dataType: 'NUMBER', precision: 15, required: true/u)

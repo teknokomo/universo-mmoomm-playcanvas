@@ -1784,7 +1784,7 @@ var MMOOMM_GENERATOR_DEFINITION = {
           Name: 'Ore',
           Unit: { enumerationCodename: UNIT_ENUM, valueCodename: 'Kg' },
           MassPerUnit: 1,
-          VolumePerUnit: 1e-3,
+          VolumePerUnit: 4e-4,
           BasePrice: ORE_PRICE_PER_KG,
           Status: 'Active'
         }
@@ -1810,7 +1810,7 @@ var MMOOMM_GENERATOR_DEFINITION = {
           Name: 'Alloy',
           Unit: { enumerationCodename: UNIT_ENUM, valueCodename: 'Kg' },
           MassPerUnit: 1,
-          VolumePerUnit: 1e-3,
+          VolumePerUnit: 3e-4,
           BasePrice: 20,
           Status: 'Active'
         }
