@@ -1,3 +1,4 @@
+import { webcrypto } from 'node:crypto'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   createMmoommRingoPanel,
@@ -65,7 +66,7 @@ const attachment: MmoommRingoAttachment = {
   fileName: 'report.txt',
   mediaType: 'text/plain',
   byteSize: 3,
-  sha256: 'a'.repeat(64)
+  sha256: 'b5d4045c3f466fa91fe2cc6abe79232a1a57cdf104f7a26e716e0a1e2789df78'
 }
 
 const flushPromises = async (): Promise<void> => {
@@ -137,6 +138,10 @@ const overrideProperty = (target: object, key: PropertyKey, value: unknown): voi
     if (descriptor) Object.defineProperty(target, key, descriptor)
     else Reflect.deleteProperty(target, key)
   })
+}
+
+const installWebCryptoSubtle = (): void => {
+  overrideProperty(window.crypto, 'subtle', webcrypto.subtle)
 }
 
 afterEach(() => {
@@ -386,6 +391,7 @@ describe('Ringo panel', () => {
   })
 
   it('downloads attachments through the host capability and revokes object URLs and listeners on dispose', async () => {
+    installWebCryptoSubtle()
     const createObjectUrl = vi.fn(() => 'blob:ringo-attachment')
     const revokeObjectUrl = vi.fn()
     overrideProperty(window.URL, 'createObjectURL', createObjectUrl)
@@ -412,6 +418,7 @@ describe('Ringo panel', () => {
 
     downloadButton.click()
     await flushPromises()
+    await vi.waitFor(() => expect(clickedLinks).toEqual([{ download: 'report.txt', href: 'blob:ringo-attachment' }]))
     expect(client.downloadAttachment).toHaveBeenCalledWith({ conversationId, attachmentId: attachment.id })
     expect(createObjectUrl).toHaveBeenCalledOnce()
     expect(createObjectUrl.mock.calls[0]?.[0]).toBeInstanceOf(Blob)
@@ -422,5 +429,67 @@ describe('Ringo panel', () => {
     expect(client.dispose).toHaveBeenCalledOnce()
     attachButton.click()
     expect(fileInputClick).not.toHaveBeenCalled()
+  })
+
+  it('rejects corrupted attachment bytes before creating an object URL or triggering a download', async () => {
+    installWebCryptoSubtle()
+    const createObjectUrl = vi.fn(() => 'blob:ringo-attachment')
+    overrideProperty(window.URL, 'createObjectURL', createObjectUrl)
+    const clickedLinks = vi.fn()
+    vi.spyOn(window.HTMLAnchorElement.prototype, 'click').mockImplementation(clickedLinks)
+
+    const client = createClient()
+    client.listMessages = vi.fn(async () => ({ items: [userMessage({ attachments: [attachment] })], nextCursor: null }))
+    client.downloadAttachment = vi.fn(async () => new Uint8Array([65, 66, 68]))
+    const { container } = await mountPanel(client)
+    const downloadButton = container.querySelector<HTMLButtonElement>('[aria-label="Download: report.txt"]')
+    expect(downloadButton).not.toBeNull()
+    if (!downloadButton) return
+
+    downloadButton.click()
+    await flushPromises()
+    await vi.waitFor(() =>
+      expect(container.querySelector('.mmoomm-browser-ui__ringo-status')?.textContent).toBe(
+        'The attachment could not be downloaded. Try again.'
+      )
+    )
+
+    expect(createObjectUrl).not.toHaveBeenCalled()
+    expect(clickedLinks).not.toHaveBeenCalled()
+    expect(container.querySelector('.mmoomm-browser-ui__ringo-status')?.textContent).toBe(
+      'The attachment could not be downloaded. Try again.'
+    )
+  })
+
+  it('does not start an attachment download when disposed during digest verification', async () => {
+    const expectedDigest = await webcrypto.subtle.digest('SHA-256', new Uint8Array([65, 66, 67]).buffer)
+    let resolveDigest: (digest: ArrayBuffer) => void = () => undefined
+    const pendingDigest = new Promise<ArrayBuffer>((resolve) => {
+      resolveDigest = resolve
+    })
+    const digest = vi.fn(() => pendingDigest)
+    overrideProperty(window.crypto, 'subtle', { digest } as unknown as SubtleCrypto)
+    const createObjectUrl = vi.fn(() => 'blob:ringo-attachment')
+    overrideProperty(window.URL, 'createObjectURL', createObjectUrl)
+    const clickedLinks = vi.fn()
+    vi.spyOn(window.HTMLAnchorElement.prototype, 'click').mockImplementation(clickedLinks)
+
+    const client = createClient()
+    client.listMessages = vi.fn(async () => ({ items: [userMessage({ attachments: [attachment] })], nextCursor: null }))
+    client.downloadAttachment = vi.fn(async () => new Uint8Array([65, 66, 67]))
+    const { container, handle } = await mountPanel(client)
+    const downloadButton = container.querySelector<HTMLButtonElement>('[aria-label="Download: report.txt"]')
+    expect(downloadButton).not.toBeNull()
+    if (!downloadButton) return
+
+    downloadButton.click()
+    await flushPromises()
+    expect(digest).toHaveBeenCalledOnce()
+    handle.dispose()
+    resolveDigest(expectedDigest)
+    await flushPromises()
+
+    expect(createObjectUrl).not.toHaveBeenCalled()
+    expect(clickedLinks).not.toHaveBeenCalled()
   })
 })

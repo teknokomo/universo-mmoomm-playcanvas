@@ -624,6 +624,12 @@ export const createMmoommRingoPanel = (options: {
       if (!isByteArray(bytes) || bytes.byteLength !== attachment.byteSize || bytes.byteLength > MAX_ATTACHMENT_BYTES) {
         throw new Error('invalid attachment response')
       }
+      const crypto = document.defaultView?.crypto
+      if (!crypto?.subtle) throw new Error('SHA-256 is unavailable')
+      const digest = await crypto.subtle.digest('SHA-256', bytes.slice().buffer as ArrayBuffer)
+      if (disposed) return
+      const sha256 = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')
+      if (sha256 !== attachment.sha256) throw new Error('attachment integrity mismatch')
       const blob = new Blob([bytes.slice().buffer as ArrayBuffer], { type: attachment.mediaType })
       const objectUrl = urlApi.createObjectURL(blob)
       if (!objectUrl.startsWith('blob:')) {
