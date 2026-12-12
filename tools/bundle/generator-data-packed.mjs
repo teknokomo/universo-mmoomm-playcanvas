@@ -1651,7 +1651,7 @@ var MMOOMM_GENERATOR_DEFINITION = {
           { codename: 'Name', dataType: 'STRING' },
           { codename: 'Unit', dataType: 'REF', ref: { kind: 'enumeration', codename: UNIT_ENUM } },
           { codename: 'MassPerUnit', dataType: 'NUMBER', required: true, scale: 3 },
-          { codename: 'VolumePerUnit', dataType: 'NUMBER', scale: 3 },
+          { codename: 'VolumePerUnit', dataType: 'NUMBER', scale: 6 },
           { codename: 'BasePrice', dataType: 'NUMBER', required: true },
           { codename: 'Status', dataType: 'STRING' }
         ]

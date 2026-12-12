@@ -58,6 +58,7 @@ test('economy nomenclature covers every seeded ship item and station inventory i
 
 test('economy nomenclature mass, volume, and unit match the ship item catalog', () => {
   const itemCodes = ['ORE', 'ALLOY', 'FUEL', 'POWER_CELL', 'MINING_LASER', 'CARGO_EXPANDER']
+  assert.match(economySource, /codename: 'VolumePerUnit', dataType: 'NUMBER', scale: 6/u)
   const seedBlock = (source, marker, code) => {
     const codeIndex = source.indexOf(`Code: '${code}'`)
     assert.notEqual(codeIndex, -1, `Missing ${code} seed`)
