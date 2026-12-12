@@ -62,6 +62,7 @@ export class RemoteShips extends Script {
 
   static attributes = {
     controlledEntityName: { type: 'string', default: 'controlled' },
+    controlledEntityId: { type: 'string', default: '' },
     remoteColor: { type: 'vec3', default: { x: 0.45, y: 0.85, z: 1 } },
     renderClearance: { type: 'number', default: REMOTE_SHIP_RENDER_CLEARANCE },
     interpolationRate: { type: 'number', default: 10 },
@@ -80,14 +81,19 @@ export class RemoteShips extends Script {
   initialize() {
     this.controlledEntityName =
       typeof this.controlledEntityName === 'string' && this.controlledEntityName.trim() ? this.controlledEntityName.trim() : 'controlled'
+    this.controlledEntityId = typeof this.controlledEntityId === 'string' ? this.controlledEntityId.trim() : ''
     this.remoteColor = this.remoteColor && typeof this.remoteColor === 'object' ? this.remoteColor : { x: 0.45, y: 0.85, z: 1 }
     this.renderClearance = Number.isFinite(this.renderClearance) ? this.renderClearance : REMOTE_SHIP_RENDER_CLEARANCE
     this.interpolationRate = Number.isFinite(this.interpolationRate) ? this.interpolationRate : 10
     this.fallbackScale = this.fallbackScale && typeof this.fallbackScale === 'object' ? this.fallbackScale : { x: 12, y: 4, z: 4 }
     this.shipHalfExtents = this.shipHalfExtents && typeof this.shipHalfExtents === 'object' ? this.shipHalfExtents : { x: 6, y: 2, z: 2 }
     this.canvas = this.app.graphicsDevice?.canvas ?? null
+    const controlledEntityByName = this.app.root.findByName(this.controlledEntityName)
+    const controlledEntityById = this.controlledEntityId ? this.app.root.findByName(this.controlledEntityId) : null
     this.controlledEntity =
-      this.entity?.name === this.controlledEntityName ? this.entity : this.app.root.findByName(this.controlledEntityName)
+      this.entity?.name === this.controlledEntityName
+        ? this.entity
+        : controlledEntityByName ?? (this.entity?.name === this.controlledEntityId ? this.entity : controlledEntityById)
     const color = this.remoteColor ?? { x: 0.45, y: 0.85, z: 1 }
     this.remoteMaterial = new StandardMaterial()
     this.remoteMaterial.diffuse = new Color(color.x, color.y, color.z)

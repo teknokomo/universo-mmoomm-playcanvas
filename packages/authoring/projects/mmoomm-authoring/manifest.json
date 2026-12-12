@@ -16,7 +16,7 @@
         "ru": "Главная сцена"
       },
       "file": "scenes/main-scene.json",
-      "sha256": "b9582136287b882f56029b972a830e42821f87931fd255fc3b99171f97bae31e"
+      "sha256": "802774b64e8608fcb39daf283e7cf15576281a4ba268a87024575c84563856e1"
     }
   ],
   "scripts": [
@@ -24,19 +24,19 @@
       "assetId": "flight-control",
       "file": "scripts/flight-control.mjs",
       "scriptName": "flightControl",
-      "sha256": "3b20b8aee86693c51ea706adca95df82c0792a2e455c49d52e25174c979fa78d"
+      "sha256": "b96051977f7c1a421340ea1b3f0379b521bed8fcab28c1c8311debfd7b902668"
     },
     {
       "assetId": "follow-camera",
       "file": "scripts/follow-camera.mjs",
       "scriptName": "followCamera",
-      "sha256": "647597ed19995cd37371815dce067b3255481e43dabc18cc7fcf2fbab5305a47"
+      "sha256": "ac700ad45e91278a6ebde48a6ae3d491da864e6f840d971052bc656460a60efa"
     },
     {
       "assetId": "remote-ships",
       "file": "scripts/remote-ships.mjs",
       "scriptName": "remoteShips",
-      "sha256": "1bb4011c2aad25770fb43221274c33fa70d1373cc50ee2ea2d537d984610bf68"
+      "sha256": "aac4bab806cc2d6fb3491b0b399e2968f581ac8a9de0d3c3ffea90bebb03925e"
     }
   ],
   "libraries": [

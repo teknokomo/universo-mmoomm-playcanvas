@@ -79,6 +79,7 @@
               "enabled": true,
               "attributes": {
                 "controlledEntityName": "MMOOMM Ship",
+                "controlledEntityId": "mmoomm-ship",
                 "guardBoxes": [
                   {
                     "center": {
@@ -104,6 +105,7 @@
               "enabled": true,
               "attributes": {
                 "controlledEntityName": "MMOOMM Ship",
+                "controlledEntityId": "mmoomm-ship",
                 "fallbackScale": {
                   "x": 12,
                   "y": 4,
@@ -170,6 +172,7 @@
               "enabled": true,
               "attributes": {
                 "controlledEntityName": "MMOOMM Ship",
+                "controlledEntityId": "mmoomm-ship",
                 "guardBoxes": [
                   {
                     "center": {

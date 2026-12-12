@@ -89,6 +89,7 @@ export class FlightControl extends Script {
 
   static attributes = {
     controlledEntityName: { type: 'string', default: 'controlled' },
+    controlledEntityId: { type: 'string', default: '' },
     cruiseSpeed: { type: 'number', default: 36 },
     intentDistance: { type: 'number', default: 720 },
     guardClearance: { type: 'number', default: 0.02 },
@@ -108,14 +109,19 @@ export class FlightControl extends Script {
   initialize() {
     this.controlledEntityName =
       typeof this.controlledEntityName === 'string' && this.controlledEntityName.trim() ? this.controlledEntityName.trim() : 'controlled'
+    this.controlledEntityId = typeof this.controlledEntityId === 'string' ? this.controlledEntityId.trim() : ''
     this.cruiseSpeed = Number.isFinite(this.cruiseSpeed) ? this.cruiseSpeed : 36
     this.intentDistance = Number.isFinite(this.intentDistance) ? this.intentDistance : 720
     this.guardClearance = Number.isFinite(this.guardClearance) ? this.guardClearance : 0.02
     this.guardBoxes = Array.isArray(this.guardBoxes) ? this.guardBoxes : []
     this.shipHalfExtents = this.shipHalfExtents && typeof this.shipHalfExtents === 'object' ? this.shipHalfExtents : { x: 6, y: 2, z: 2 }
     this.canvas = this.app.graphicsDevice?.canvas ?? null
+    const controlledEntityByName = this.app.root.findByName(this.controlledEntityName)
+    const controlledEntityById = this.controlledEntityId ? this.app.root.findByName(this.controlledEntityId) : null
     this.controlledEntity =
-      this.entity?.name === this.controlledEntityName ? this.entity : this.app.root.findByName(this.controlledEntityName)
+      this.entity?.name === this.controlledEntityName
+        ? this.entity
+        : controlledEntityByName ?? (this.entity?.name === this.controlledEntityId ? this.entity : controlledEntityById)
     this.guardObstacleBoxes = (this.guardBoxes ?? []).map((box) => createAabbObstacleBox(box))
     // Asteroid belt colliders arrive at runtime from the widget (the belt
     // shrinks as mining progresses) — empty until the first belt update.

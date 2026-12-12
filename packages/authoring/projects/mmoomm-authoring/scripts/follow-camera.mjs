@@ -59,6 +59,7 @@ export class FollowCamera extends Script {
 
   static attributes = {
     controlledEntityName: { type: 'string', default: 'controlled' },
+    controlledEntityId: { type: 'string', default: '' },
     yaw: { type: 'number', default: DEFAULT_CAMERA.yaw },
     pitch: { type: 'number', default: DEFAULT_CAMERA.pitch },
     distance: { type: 'number', default: DEFAULT_CAMERA.distance },
@@ -79,6 +80,7 @@ export class FollowCamera extends Script {
     // supplies authored values remains safe and deterministic.
     this.controlledEntityName =
       typeof this.controlledEntityName === 'string' && this.controlledEntityName.trim() ? this.controlledEntityName.trim() : 'controlled'
+    this.controlledEntityId = typeof this.controlledEntityId === 'string' ? this.controlledEntityId.trim() : ''
     this.yaw = Number.isFinite(this.yaw) ? this.yaw : DEFAULT_CAMERA.yaw
     this.pitch = Number.isFinite(this.pitch) ? this.pitch : DEFAULT_CAMERA.pitch
     this.distance = Number.isFinite(this.distance) ? this.distance : DEFAULT_CAMERA.distance
@@ -86,7 +88,9 @@ export class FollowCamera extends Script {
     this.maxDistance = Number.isFinite(this.maxDistance) ? this.maxDistance : DEFAULT_CAMERA.maxDistance
     this.guardBoxes = Array.isArray(this.guardBoxes) ? this.guardBoxes : []
     this.canvas = this.app.graphicsDevice?.canvas ?? null
-    this.targetEntity = this.app.root.findByName(this.controlledEntityName)
+    this.targetEntity =
+      this.app.root.findByName(this.controlledEntityName) ??
+      (this.controlledEntityId ? this.app.root.findByName(this.controlledEntityId) : null)
     this.resetDistance = this.distance
   }
 
