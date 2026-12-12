@@ -12,6 +12,7 @@ import stableStringify from 'json-stable-stringify'
 import { PLAYCANVAS_HOST_CONTRACT_VERSION } from '@teknokomo/platformo-react-contracts/playcanvas/host'
 import { MMOOMM_RUNTIME_ADAPTER_MANIFEST } from '../../packages/contracts/dist/esm/colyseus/protocol.js'
 import { MMOOMM_GENERATOR_DEFINITION, MMOOMM_RUNTIME_MODULES } from './generator-data-packed.mjs'
+import { normalizeMmoommSuiteArchiveScenePayload } from '../../packages/authoring/src/generator/suiteArchiveSnapshot.mjs'
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const entryPoint = 'tools/bundle/node-adapter-entry.mjs'
@@ -140,12 +141,16 @@ const trustedAuthoringInventory = {
               return { ...entity, components }
             })
           }
+          const childrenByEntityId = Object.fromEntries(
+            payload.entities.map((entity) => [entity.id, Array.isArray(entity.children) ? [...entity.children] : []])
+          )
           return {
             codename: scene.codename,
             file: scene.file,
             sha256: scene.sha256,
-            payloadSha256: sha256(stableStringify(basePayload)),
-            authoringPayloadSha256: sha256(stableStringify(payload)),
+            childrenByEntityId,
+            payloadSha256: sha256(stableStringify(normalizeMmoommSuiteArchiveScenePayload(basePayload, { childrenByEntityId }))),
+            authoringPayloadSha256: sha256(stableStringify(normalizeMmoommSuiteArchiveScenePayload(payload, { childrenByEntityId }))),
             bindings
           }
         })

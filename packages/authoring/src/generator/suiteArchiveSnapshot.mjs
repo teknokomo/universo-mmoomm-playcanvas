@@ -16,6 +16,48 @@ const canonicalJson = (value) => {
   return serialized
 }
 
+const PLAYCANVAS_DEFAULT_CAMERA_LAYERS = [0, 1, 2, 3, 4]
+
+export const normalizeMmoommSuiteArchiveScenePayload = (value, expectedScene) => {
+  const source = asRecord(value)
+  if (!source) throw new Error('MMOOMM archive scene payload must be an object')
+
+  const normalized = structuredClone(source)
+  if (!Array.isArray(normalized.entities)) return normalized
+
+  const expectedChildrenByEntityId = asRecord(expectedScene?.childrenByEntityId) ?? {}
+
+  for (const entityValue of normalized.entities) {
+    const entity = asRecord(entityValue)
+    if (!entity) continue
+
+    const expectedChildren = expectedChildrenByEntityId[entity.id]
+    if (
+      Array.isArray(entity.children) &&
+      entity.children.every((child) => typeof child === 'string') &&
+      Array.isArray(expectedChildren) &&
+      expectedChildren.every((child) => typeof child === 'string') &&
+      entity.children.length === expectedChildren.length &&
+      new Set(entity.children).size === entity.children.length &&
+      entity.children.every((child) => expectedChildren.includes(child))
+    ) {
+      // The persisted Editor snapshot may reorder the same child set. Restore the
+      // trusted source order so the exported scene preserves authored hierarchy.
+      entity.children = [...expectedChildren]
+    }
+
+    const camera = asRecord(asRecord(entity.components)?.camera)
+    if (!camera) continue
+
+    // Editor v2.30.4 materializes these defaults when absent. Fill them only
+    // when the trusted source omitted them; retain and verify explicit values.
+    if (!Object.hasOwn(camera, 'frustumCulling')) camera.frustumCulling = false
+    if (!Object.hasOwn(camera, 'layers')) camera.layers = [...PLAYCANVAS_DEFAULT_CAMERA_LAYERS]
+  }
+
+  return normalized
+}
+
 const localizedText = (value) => {
   if (typeof value === 'string') return value
   const record = asRecord(value)
@@ -337,8 +379,8 @@ const verifyProjects = (snapshot, inventory) => {
       })
     }
     if (
-      sha256(canonicalJson(payloadWithoutScriptBindings)) !== expected.payloadSha256 ||
-      sha256(canonicalJson(payload)) !== expected.authoringPayloadSha256
+      sha256(canonicalJson(normalizeMmoommSuiteArchiveScenePayload(payloadWithoutScriptBindings, expected))) !== expected.payloadSha256 ||
+      sha256(canonicalJson(normalizeMmoommSuiteArchiveScenePayload(payload, expected))) !== expected.authoringPayloadSha256
     ) {
       throw new Error(`MMOOMM PlayCanvas scene payload does not match the trusted source: ${codename}`)
     }
@@ -355,9 +397,18 @@ const verifyProjects = (snapshot, inventory) => {
         }
         throw new Error(`MMOOMM PlayCanvas scene file is not valid JSON: ${codename}`)
       }
-      if (sha256(canonicalJson(filePayload)) !== expected.authoringPayloadSha256) {
+      const trustedPayload = normalizeMmoommSuiteArchiveScenePayload(filePayload, expected)
+      if (sha256(canonicalJson(trustedPayload)) !== expected.authoringPayloadSha256) {
         throw new Error(`MMOOMM PlayCanvas scene file does not match the trusted source: ${codename}`)
       }
+      const trustedPayloadBytes = Buffer.from(canonicalJson(trustedPayload), 'utf8')
+      scene.payload = trustedPayload
+      scene.checksum = sha256(trustedPayloadBytes)
+      scene.payloadFile.snapshotContentBase64 = trustedPayloadBytes.toString('base64')
+      scene.payloadFile.hash = scene.checksum
+      scene.payloadFile.size = trustedPayloadBytes.length
+    } else {
+      scene.payload = normalizeMmoommSuiteArchiveScenePayload(payload, expected)
     }
     sceneIds.set(key, scene.id)
     seenSceneIds.add(scene.id)

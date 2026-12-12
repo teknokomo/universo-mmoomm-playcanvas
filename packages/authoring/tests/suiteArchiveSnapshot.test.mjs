@@ -3,7 +3,10 @@ import { Buffer } from 'node:buffer'
 import { createHash } from 'node:crypto'
 import test from 'node:test'
 import stableStringify from 'json-stable-stringify'
-import { prepareMmoommSuiteArchiveMetahubSnapshot } from '../src/generator/suiteArchiveSnapshot.mjs'
+import {
+  normalizeMmoommSuiteArchiveScenePayload,
+  prepareMmoommSuiteArchiveMetahubSnapshot
+} from '../src/generator/suiteArchiveSnapshot.mjs'
 
 const hash = (value) => createHash('sha256').update(value).digest('hex')
 const clone = (value) => JSON.parse(JSON.stringify(value))
@@ -30,19 +33,33 @@ const scenePayload = {
   entities: [
     {
       id: 'ship',
+      parentId: 'root',
       components: {
         script: {
           order: ['flightControl'],
           scripts: { flightControl: { attributes: { speed: 36 }, enabled: true } }
         }
       }
-    }
+    },
+    {
+      id: 'camera',
+      parentId: 'root',
+      components: { camera: { clearColor: [0.02, 0.025, 0.035, 1], enabled: true } }
+    },
+    { id: 'station', parentId: 'root', components: {} },
+    { id: 'root', parentId: null, children: ['ship', 'camera', 'station'], components: {} }
   ]
 }
 const scenePayloadWithoutBindings = {
   ...scenePayload,
-  entities: scenePayload.entities.map((entity) => ({ ...entity, components: {} }))
+  entities: scenePayload.entities.map((entity) => ({
+    ...entity,
+    components: Object.fromEntries(Object.entries(entity.components ?? {}).filter(([name]) => name !== 'script'))
+  }))
 }
+const childrenByEntityId = Object.fromEntries(
+  scenePayload.entities.map((entity) => [entity.id, Array.isArray(entity.children) ? [...entity.children] : []])
+)
 const binding = {
   sceneEntityStableId: 'ship',
   scriptName: 'flightControl',
@@ -73,8 +90,11 @@ const inventory = {
           codename: 'main-scene',
           file: 'scenes/main-scene.json',
           sha256: hash(JSON.stringify(scenePayload)),
-          payloadSha256: hash(stableStringify(scenePayloadWithoutBindings)),
-          authoringPayloadSha256: hash(stableStringify(scenePayload)),
+          childrenByEntityId,
+          payloadSha256: hash(
+            stableStringify(normalizeMmoommSuiteArchiveScenePayload(scenePayloadWithoutBindings, { childrenByEntityId }))
+          ),
+          authoringPayloadSha256: hash(stableStringify(normalizeMmoommSuiteArchiveScenePayload(scenePayload, { childrenByEntityId }))),
           bindings: [binding]
         }
       ],
@@ -316,6 +336,59 @@ test('accepts a reserialized PlayCanvas scene when its canonical authoring paylo
   snapshot.playcanvasProjects.scenes[0].payloadFile.root = 'playcanvas-projects'
 
   assert.ok(prepareMmoommSuiteArchiveMetahubSnapshot(snapshot, inventory))
+})
+
+test('restores trusted hierarchy order and Editor camera defaults while keeping scene content strict', () => {
+  const snapshot = createSnapshot()
+  const scene = snapshot.playcanvasProjects.scenes[0]
+  const projectedPayload = clone(scene.payload)
+  const root = projectedPayload.entities.find((entity) => entity.id === 'root')
+  const camera = projectedPayload.entities.find((entity) => entity.id === 'camera')
+
+  root.children.reverse()
+  camera.components.camera.frustumCulling = false
+  camera.components.camera.layers = [0, 1, 2, 3, 4]
+  scene.payload = projectedPayload
+  scene.payloadFile = fileRef(JSON.stringify(projectedPayload), 'scenes/main-scene.json')
+
+  const prepared = prepareMmoommSuiteArchiveMetahubSnapshot(snapshot, inventory)
+  assert.ok(prepared)
+  assert.deepEqual(
+    prepared.snapshot.playcanvasProjects.scenes[0].payload.entities.find((entity) => entity.id === 'root').children,
+    childrenByEntityId.root
+  )
+  const preparedCamera = prepared.snapshot.playcanvasProjects.scenes[0].payload.entities.find((entity) => entity.id === 'camera')
+  assert.equal(preparedCamera.components.camera.frustumCulling, false)
+  assert.deepEqual(preparedCamera.components.camera.layers, [0, 1, 2, 3, 4])
+  const preparedPayloadFile = prepared.snapshot.playcanvasProjects.scenes[0].payloadFile
+  const preparedPayloadBytes = Buffer.from(preparedPayloadFile.snapshotContentBase64, 'base64')
+  assert.equal(preparedPayloadFile.hash, hash(preparedPayloadBytes))
+  assert.equal(preparedPayloadFile.size, preparedPayloadBytes.length)
+  assert.equal(prepared.snapshot.playcanvasProjects.scenes[0].checksum, hash(preparedPayloadBytes))
+  assert.deepEqual(JSON.parse(preparedPayloadBytes.toString('utf8')), prepared.snapshot.playcanvasProjects.scenes[0].payload)
+
+  const changedHierarchy = createSnapshot()
+  const changedHierarchyScene = changedHierarchy.playcanvasProjects.scenes[0]
+  const changedRoot = changedHierarchyScene.payload.entities.find((entity) => entity.id === 'root')
+  changedRoot.children.pop()
+  changedHierarchyScene.payloadFile = fileRef(JSON.stringify(changedHierarchyScene.payload), 'scenes/main-scene.json')
+
+  assert.throws(() => prepareMmoommSuiteArchiveMetahubSnapshot(changedHierarchy, inventory), /scene payload/u)
+
+  const changedCamera = createSnapshot()
+  const cameraScene = changedCamera.playcanvasProjects.scenes[0]
+  const modifiedCamera = cameraScene.payload.entities.find((entity) => entity.id === 'camera')
+  modifiedCamera.components.camera.layers = [0, 1, 2, 3]
+  cameraScene.payloadFile = fileRef(JSON.stringify(cameraScene.payload), 'scenes/main-scene.json')
+
+  assert.throws(() => prepareMmoommSuiteArchiveMetahubSnapshot(changedCamera, inventory), /scene payload/u)
+
+  const changedFrustumCulling = createSnapshot()
+  const changedFrustumScene = changedFrustumCulling.playcanvasProjects.scenes[0]
+  changedFrustumScene.payload.entities.find((entity) => entity.id === 'camera').components.camera.frustumCulling = true
+  changedFrustumScene.payloadFile = fileRef(JSON.stringify(changedFrustumScene.payload), 'scenes/main-scene.json')
+
+  assert.throws(() => prepareMmoommSuiteArchiveMetahubSnapshot(changedFrustumCulling, inventory), /scene payload/u)
 })
 
 test('rejects duplicate-key scene bytes even when the archived file declares its own matching hash', () => {
