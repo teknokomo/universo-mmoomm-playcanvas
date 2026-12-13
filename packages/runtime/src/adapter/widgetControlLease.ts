@@ -519,6 +519,7 @@ export const createWidgetControlLeaseManager = (options: WidgetControlLeaseManag
 
   const clearAfterServerRevocation = (): void => {
     controlLeaseGeneration += 1
+    controlLeaseQueue = Promise.resolve()
     cancelPendingHostApply()
     setCredential(null)
     controlLeaseReleaseRequested = false

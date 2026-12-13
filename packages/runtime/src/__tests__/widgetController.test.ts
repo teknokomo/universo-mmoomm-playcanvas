@@ -232,6 +232,67 @@ describe('MMOOMM product widget controller', () => {
     }
   })
 
+  it('starts a new acquire immediately after server revocation even when the previous renew is still pending', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-12-05T12:00:00.000Z'))
+    const secondLeaseControllerId = '00000000-0000-7000-8000-000000000008'
+    const renewOperationId = '00000000-0000-7000-8000-000000000009'
+    const secondLeaseOperationId = '00000000-0000-7000-8000-000000000010'
+    const createUuidV7 = createUuidV7Sequence([
+      leaseControllerId,
+      leaseOperationId,
+      renewOperationId,
+      secondLeaseControllerId,
+      secondLeaseOperationId
+    ])
+    let resolveRenew: ((value: unknown) => void) | null = null
+    const request = vi.fn((input: PlayCanvasWidgetApiRequest) => {
+      const body = input.body as { operationId: string; commandName: string; payload?: { controllerId?: string } }
+      if (body.commandName === 'mmoomm.control.renew') {
+        return new Promise<unknown>((resolve) => {
+          resolveRenew = resolve
+        })
+      }
+      return Promise.resolve(
+        controlCommandResponse(body, {
+          controllerId: body.payload?.controllerId ?? leaseControllerId
+        })
+      )
+    })
+    const { controller } = createController(request, undefined, { canControlScene: true, createUuidV7 })
+
+    try {
+      controller.setRealtimeStatus('connected')
+      controller.setLocalShipAssigned(true)
+      controller.dispatch({ type: 'activate', actionId: 'acquire-control' })
+      await vi.waitFor(() => expect(controller.getControlCredential()).toEqual({ controllerId: leaseControllerId, fencingToken: 1 }))
+
+      await vi.advanceTimersByTimeAsync(10_000)
+      await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(2))
+      expect((request.mock.calls[1]?.[0].body as { commandName: string }).commandName).toBe('mmoomm.control.renew')
+
+      controller.clearControlLeaseAfterServerRevocation()
+      controller.setLocalShipAssigned(false)
+      controller.setLocalShipAssigned(true)
+      controller.dispatch({ type: 'activate', actionId: 'acquire-control' })
+
+      await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(3))
+      expect(request.mock.calls[2]?.[0]).toMatchObject({
+        body: {
+          operationId: secondLeaseOperationId,
+          commandName: 'mmoomm.control.acquire',
+          payload: { controllerId: secondLeaseControllerId }
+        }
+      })
+
+      resolveRenew?.(controlCommandResponse({ operationId: renewOperationId, commandName: 'mmoomm.control.renew' }))
+      await vi.waitFor(() => expect(controller.getControlCredential()).toEqual({ controllerId: secondLeaseControllerId, fencingToken: 1 }))
+    } finally {
+      controller.dispose()
+      vi.useRealTimers()
+    }
+  })
+
   it('keeps movement locked until the live room confirms the matching lease', async () => {
     const createUuidV7 = createUuidV7Sequence([leaseControllerId, leaseOperationId])
     const request = vi.fn(async (input: PlayCanvasWidgetApiRequest) => {

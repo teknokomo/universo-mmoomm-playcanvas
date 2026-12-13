@@ -429,6 +429,7 @@ const createWidgetControlLeaseManager = (options) => {
     };
     const clearAfterServerRevocation = () => {
         controlLeaseGeneration += 1;
+        controlLeaseQueue = Promise.resolve();
         cancelPendingHostApply();
         setCredential(null);
         controlLeaseReleaseRequested = false;
