@@ -141,7 +141,7 @@ describe('MMOOMM product widget controller', () => {
     }
   })
 
-  it('acquires control explicitly only after realtime and local ship assignment are ready', async () => {
+  it('bootstraps control after realtime connects and unlocks movement only after local ship assignment', async () => {
     const createUuidV7 = createUuidV7Sequence([leaseControllerId, leaseOperationId])
     const request = vi.fn(async (input: PlayCanvasWidgetApiRequest) => {
       const body = input.body as { operationId: string; commandName: string }
@@ -156,16 +156,18 @@ describe('MMOOMM product widget controller', () => {
       expect(request).not.toHaveBeenCalled()
 
       controller.setRealtimeStatus('connected')
-      expect(takeControl()?.disabled).toBe(true)
-      controller.setLocalShipAssigned(true)
       expect(takeControl()?.disabled).toBe(false)
       expect(controller.getControlCredential()).toBeNull()
 
       controller.dispatch({ type: 'activate', actionId: 'acquire-control' })
-      await vi.waitFor(() => expect(controller.getControlCredential()).toEqual({ controllerId: leaseControllerId, fencingToken: 1 }))
+      await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(1))
       await vi.waitFor(() =>
         expect(controller.getSnapshot().actions.find((action) => action.id === 'release-control')?.disabled).toBe(false)
       )
+      expect(controller.getControlCredential()).toBeNull()
+
+      controller.setLocalShipAssigned(true)
+      await vi.waitFor(() => expect(controller.getControlCredential()).toEqual({ controllerId: leaseControllerId, fencingToken: 1 }))
 
       expect(request).toHaveBeenCalledWith(
         expect.objectContaining({

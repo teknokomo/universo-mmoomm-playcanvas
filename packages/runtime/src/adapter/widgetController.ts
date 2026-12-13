@@ -102,8 +102,10 @@ export const createMmoommWidgetController = (options: MmoommWidgetControllerOpti
   let missionManager: MissionManager | null = null
   let selectedVariant = options.visualLabScene?.variants?.[0]?.slug ?? options.visualLabScene?.objects[0]?.variant ?? null
 
-  const isControlSessionAvailable = (): boolean =>
-    options.canControlScene && localShipAssigned && isMmoommRealtimeMovementEnabled(realtimeStatus, options.canControlScene)
+  const isRealtimeControlChannelAvailable = (): boolean =>
+    options.canControlScene && isMmoommRealtimeMovementEnabled(realtimeStatus, options.canControlScene)
+
+  const isControlSessionAvailable = (): boolean => localShipAssigned && isRealtimeControlChannelAvailable()
 
   const isControlAvailable = (): boolean => controlLeaseManager.getControlCredential() !== null && !gateTravelManager?.isMovementBlocked()
 
@@ -452,7 +454,7 @@ export const createMmoommWidgetController = (options: MmoommWidgetControllerOpti
     canAcquireFromContext: () =>
       options.runtimeAccessMode === 'member' &&
       Boolean(options.applicationId && options.widgetId && options.hostCapabilities.data) &&
-      isControlSessionAvailable(),
+      isRealtimeControlChannelAvailable(),
     isControlSessionAvailable,
     isDisposed: () => disposed,
     createUuidV7: () => options.hostCapabilities.createUuidV7(),
