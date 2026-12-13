@@ -845,6 +845,55 @@ describe('MMOOMM neutral room policy', () => {
     expect(runtime.state.ships.get(PERSISTED_SHIP_ID)?.lastProcessedInputSeq).toBe(0)
   })
 
+  it('accepts the first controlled intent after a destination snapshot receives a fresh lease', () => {
+    const runtime = setup({}, DESTINATION_SCOPE_ID)
+    runtime.policy.onCreate()
+    const pilot = runtime.client('session-gate-destination-fresh-lease')
+    expect(runtime.policy.onJoin(pilot)).toBe(true)
+
+    runtime.policy.onHostEvent(
+      createShipIntegrityUpdatedEvent(
+        {
+          revision: 2,
+          integrity: 75_000,
+          maxIntegrity: 100_000,
+          disabled: false,
+          shipStateVersion: 4,
+          controllerId: null,
+          fencingToken: 2,
+          expiresAtMs: null,
+          position: { x: 400, y: 12, z: -100 }
+        },
+        { operationId: '019ccefc-2f7b-7b36-82f4-85cdb1320045' }
+      ),
+      'user-a'
+    )
+    runtime.policy.onHostEvent(
+      createControllerLeaseEvent(
+        {
+          shipStateVersion: 5,
+          controllerId: 'controller-b',
+          fencingToken: 3,
+          expiresAtMs: 20_000,
+          position: { x: 400, y: 12, z: -100 }
+        },
+        { operationId: '019ccefc-2f7b-7b36-82f4-85cdb1320046' }
+      ),
+      'user-a'
+    )
+
+    runtime.policy.onMessage(pilot, 'intent', {
+      type: 'move_to_point',
+      target: { x: 500, y: 12, z: -100 },
+      seq: 1,
+      controllerId: 'controller-b',
+      fencingToken: 3
+    })
+    runtime.policy.onTick(100)
+
+    expect(runtime.state.ships.get(PERSISTED_SHIP_ID)?.lastProcessedInputSeq).toBe(1)
+  })
+
   it('rejects invalid ship-integrity aggregates, revisions, ranges, and extra payload fields', () => {
     const runtime = setup()
     runtime.policy.onCreate()
