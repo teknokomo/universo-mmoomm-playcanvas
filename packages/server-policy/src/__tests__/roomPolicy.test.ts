@@ -561,6 +561,39 @@ describe('MMOOMM neutral room policy', () => {
     runtime.policy.onMessage(pilot, 'intent', controlledIntent({ type: 'move_to_point', target: { x: 80, y: 0, z: 0 }, seq: 2 }))
     runtime.policy.onTick(100)
     expect(runtime.state.ships.get(shipId).lastProcessedInputSeq).toBe(1)
+    expect(pilot.send).not.toHaveBeenCalledWith(
+      MMOOMM_CONTROL_LEASE_APPLIED_MESSAGE_TYPE,
+      expect.objectContaining({ operationId: '019ccefc-2f7b-7b36-82f4-85cdb1320015' })
+    )
+  })
+
+  it('acknowledges a stale same-token renewal when newer room state already subsumes it', () => {
+    const runtime = setup()
+    runtime.policy.onCreate()
+    const pilot = runtime.client('session-lease-renewal-subsumed')
+    runtime.policy.onJoin(pilot)
+    grantControlLease(runtime)
+
+    runtime.policy.onHostEvent(
+      createControllerLeaseEvent(
+        { shipStateVersion: 3, fencingToken: 1, expiresAtMs: 45_000 },
+        { operationId: '019ccefc-2f7b-7b36-82f4-85cdb1320018' }
+      ),
+      'user-a'
+    )
+    runtime.policy.onHostEvent(
+      createControllerLeaseEvent(
+        { shipStateVersion: 2, fencingToken: 1, expiresAtMs: 30_000 },
+        { operationId: '019ccefc-2f7b-7b36-82f4-85cdb1320019' }
+      ),
+      'user-a'
+    )
+
+    expect(pilot.send).toHaveBeenCalledWith(MMOOMM_CONTROL_LEASE_APPLIED_MESSAGE_TYPE, {
+      operationId: '019ccefc-2f7b-7b36-82f4-85cdb1320019',
+      shipId: PERSISTED_SHIP_ID,
+      fencingToken: 1
+    })
   })
 
   it('requires a separate trusted actor for persisted host events and excludes it from the payload', () => {
