@@ -162,7 +162,7 @@ export interface MmoommRoomSimulationTick {
 }
 
 export interface MmoommRoomSimulation {
-  resolveSpawnPosition(ships: ReadonlyMap<string, MmoommRoomSimulationShipRuntime>): MmoommVector3 | null
+  resolveSpawnPosition(ships: ReadonlyMap<string, MmoommRoomSimulationShipRuntime>, origin?: MmoommVector3): MmoommVector3 | null
   simulateTick(tick: MmoommRoomSimulationTick): void
 }
 
@@ -292,19 +292,17 @@ export const createMmoommRoomSimulation = (
   }
 
   return {
-    resolveSpawnPosition(ships) {
-      const occupiedShips = Array.from(ships.values())
-        .filter((runtime) => !runtime.reconnectingUntil)
-        .map((runtime) => ({
-          position: runtime.movement.position,
-          radius: bodyRadius,
-          halfExtents: options.controlledHalfExtents,
-          heading: runtime.heading
-        }))
+    resolveSpawnPosition(ships, origin = options.initialPosition) {
+      const occupiedShips = Array.from(ships.values()).map((runtime) => ({
+        position: runtime.movement.position,
+        radius: bodyRadius,
+        halfExtents: options.controlledHalfExtents,
+        heading: runtime.heading
+      }))
       return primitives.findFreeSpawnPosition({
-        origin: options.initialPosition,
+        origin,
         blockers: options.guardBoxes,
-        occupiedEntities: occupiedShips,
+        occupiedEntities: [...occupiedShips, ...options.occupiedSpheres],
         bodyRadius,
         safetyMargin: options.spawnSafetyMargin,
         maxAttempts: options.spawnMaxAttempts,

@@ -466,7 +466,10 @@ export const createMmoommRoomPolicy = (context, capabilities) => {
             .reverse()
             .find((session) => session.client.displayName?.trim())
             ?.client.displayName?.trim();
-        const movement = primitives.createStoppedMovementState(position);
+        const spawnPosition = simulation.resolveSpawnPosition(ships, position);
+        if (!spawnPosition)
+            throw new Error('MMOOMM_ROOM_SPAWN_UNAVAILABLE');
+        const movement = primitives.createStoppedMovementState(spawnPosition);
         const runtime = {
             shipId,
             ownerUserId,

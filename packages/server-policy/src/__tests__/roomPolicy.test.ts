@@ -435,6 +435,73 @@ describe('MMOOMM neutral room policy', () => {
     expect((pilot.send as ReturnType<typeof vi.fn>).mock.calls.length).toBe(sentBeforeLimit + 1)
   })
 
+  it('separates newly rehydrated active ships that share a persisted position and keeps them movable', () => {
+    const runtime = setup()
+    runtime.policy.onCreate()
+    const ownerA = runtime.client('session-spawn-owner-a', 'user-a')
+    const ownerB = runtime.client('session-spawn-owner-b', 'user-b')
+    const sharedPosition = { x: -120, y: 0, z: 0 }
+    runtime.policy.onHostEvent(createControllerLeaseEvent({ position: sharedPosition }), 'user-a')
+    runtime.policy.onJoin(ownerB)
+
+    const secondShipId = '019ccefc-2f7b-7b36-82f4-85cdb1320048'
+    runtime.policy.onHostEvent(
+      createControllerLeaseEvent(
+        {
+          shipId: secondShipId,
+          position: sharedPosition,
+          controllerId: 'controller-b',
+          shipStateVersion: 1,
+          fencingToken: 1
+        },
+        { operationId: '019ccefc-2f7b-7b36-82f4-85cdb1320049', aggregateId: secondShipId }
+      ),
+      'user-b'
+    )
+    runtime.policy.onJoin(ownerA)
+
+    const firstShip = runtime.state.ships.get(PERSISTED_SHIP_ID)
+    const secondShip = runtime.state.ships.get(secondShipId)
+    expect(firstShip).toBeDefined()
+    expect(secondShip).toBeDefined()
+    expect(firstShip?.position).toEqual(sharedPosition)
+    expect(secondShip?.position).not.toEqual(sharedPosition)
+    const separation = Math.hypot(
+      firstShip!.position.x - secondShip!.position.x,
+      firstShip!.position.y - secondShip!.position.y,
+      firstShip!.position.z - secondShip!.position.z
+    )
+    expect(separation).toBeGreaterThan(20)
+
+    runtime.policy.onMessage(ownerB, 'intent', {
+      ...controlledIntent({
+        type: 'move_to_point',
+        target: { x: secondShip!.position.x + 120, y: 0, z: secondShip!.position.z },
+        seq: 1
+      }),
+      controllerId: 'controller-b',
+      fencingToken: 1
+    })
+    runtime.policy.onTick(100)
+
+    expect(secondShip?.lastProcessedInputSeq).toBe(1)
+    expect(secondShip?.position).not.toEqual({ ...sharedPosition })
+  })
+
+  it('fails closed without publishing a rehydrated ship when no safe spawn exists', () => {
+    const runtime = setup({
+      serverRoomOptions: {
+        spawnMaxAttempts: 1,
+        guardBoxes: [{ center: { x: 24, y: 0, z: -12 }, halfExtents: { x: 10_000, y: 10_000, z: 10_000 } }]
+      }
+    })
+    runtime.policy.onCreate()
+
+    expect(() => grantControlLease(runtime)).toThrow('MMOOMM_ROOM_SPAWN_UNAVAILABLE')
+    expect(runtime.state.ships.size).toBe(0)
+    expect(runtime.capabilities.broadcast).not.toHaveBeenCalled()
+  })
+
   it('requires the live controller lease and exact fencing token for every movement write', () => {
     const runtime = setup()
     runtime.policy.onCreate()

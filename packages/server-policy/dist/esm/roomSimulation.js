@@ -90,19 +90,17 @@ export const createMmoommRoomSimulation = (options, primitives) => {
         }
     };
     return {
-        resolveSpawnPosition(ships) {
-            const occupiedShips = Array.from(ships.values())
-                .filter((runtime) => !runtime.reconnectingUntil)
-                .map((runtime) => ({
+        resolveSpawnPosition(ships, origin = options.initialPosition) {
+            const occupiedShips = Array.from(ships.values()).map((runtime) => ({
                 position: runtime.movement.position,
                 radius: bodyRadius,
                 halfExtents: options.controlledHalfExtents,
                 heading: runtime.heading
             }));
             return primitives.findFreeSpawnPosition({
-                origin: options.initialPosition,
+                origin,
                 blockers: options.guardBoxes,
-                occupiedEntities: occupiedShips,
+                occupiedEntities: [...occupiedShips, ...options.occupiedSpheres],
                 bodyRadius,
                 safetyMargin: options.spawnSafetyMargin,
                 maxAttempts: options.spawnMaxAttempts,

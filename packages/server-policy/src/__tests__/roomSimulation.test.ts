@@ -221,7 +221,7 @@ describe('MMOOMM authoritative room simulation', () => {
     expect(state.ships.get('ship-d')?.lastServerTick).toBe(1)
   })
 
-  it('uses Product spawn blockers and excludes ships reserved for reconnect', () => {
+  it('uses Product spawn blockers and protects positions reserved for reconnect', () => {
     const findSpawn = vi.fn(({ origin }: { origin: MmoommVector3 }) => ({ x: origin.x + 1, y: origin.y, z: origin.z }))
     const { policy, primitives, options: policyOptions } = makeSimulation({}, { findFreeSpawnPosition: findSpawn })
     const active = createRuntime('ship-a', 12)
@@ -244,7 +244,14 @@ describe('MMOOMM authoritative room simulation', () => {
           radius: 6,
           halfExtents: policyOptions.controlledHalfExtents,
           heading: active.heading
-        }
+        },
+        {
+          position: reconnecting.movement.position,
+          radius: 6,
+          halfExtents: policyOptions.controlledHalfExtents,
+          heading: reconnecting.heading
+        },
+        ...policyOptions.occupiedSpheres
       ],
       bodyRadius: 6,
       safetyMargin: policyOptions.spawnSafetyMargin,

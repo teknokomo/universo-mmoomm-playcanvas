@@ -121,7 +121,7 @@ export interface MmoommRoomSimulationTick {
     deltaMs: number;
 }
 export interface MmoommRoomSimulation {
-    resolveSpawnPosition(ships: ReadonlyMap<string, MmoommRoomSimulationShipRuntime>): MmoommVector3 | null;
+    resolveSpawnPosition(ships: ReadonlyMap<string, MmoommRoomSimulationShipRuntime>, origin?: MmoommVector3): MmoommVector3 | null;
     simulateTick(tick: MmoommRoomSimulationTick): void;
 }
 export declare const createMmoommRoomSimulation: (options: MmoommRoomSimulationOptions, primitives: MmoommRoomMovementPrimitives) => MmoommRoomSimulation;
