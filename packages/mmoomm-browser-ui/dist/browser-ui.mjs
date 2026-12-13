@@ -3544,6 +3544,12 @@ var Ux=Object.defineProperty;var bi=(t,e)=>{for(var i in e)Ux(t,i,{get:e[i],enum
   }
 }
 
+@media (min-width: 42.0625rem) and (max-width: 64rem) {
+  .mmoomm-browser-ui__window[data-mmoomm-window='communications'] {
+    grid-column: 1 / -1;
+  }
+}
+
 @media (max-width: 42rem) {
   .mmoomm-browser-ui {
     flex-direction: column;

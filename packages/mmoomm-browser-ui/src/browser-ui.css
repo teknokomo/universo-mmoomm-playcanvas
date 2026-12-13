@@ -1442,6 +1442,12 @@
   }
 }
 
+@media (min-width: 42.0625rem) and (max-width: 64rem) {
+  .mmoomm-browser-ui__window[data-mmoomm-window='communications'] {
+    grid-column: 1 / -1;
+  }
+}
+
 @media (max-width: 42rem) {
   .mmoomm-browser-ui {
     flex-direction: column;
