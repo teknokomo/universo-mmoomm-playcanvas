@@ -3550,6 +3550,7 @@ var Ux=Object.defineProperty;var bi=(t,e)=>{for(var i in e)Ux(t,i,{get:e[i],enum
   }
 
   .mmoomm-browser-ui__communications {
+    block-size: 100%;
     min-block-size: 0;
   }
 

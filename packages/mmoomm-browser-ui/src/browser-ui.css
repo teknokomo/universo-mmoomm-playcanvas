@@ -1448,6 +1448,7 @@
   }
 
   .mmoomm-browser-ui__communications {
+    block-size: 100%;
     min-block-size: 0;
   }
 
