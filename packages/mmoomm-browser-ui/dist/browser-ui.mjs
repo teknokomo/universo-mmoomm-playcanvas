@@ -3559,7 +3559,7 @@ var Ux=Object.defineProperty;var bi=(t,e)=>{for(var i in e)Ux(t,i,{get:e[i],enum
   }
 
   .mmoomm-browser-ui__ringo-participants {
-    max-block-size: min(8rem, 20dvh);
+    max-block-size: min(5rem, 12dvh);
     min-block-size: 0;
     overflow: auto;
   }

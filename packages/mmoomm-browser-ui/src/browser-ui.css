@@ -1457,7 +1457,7 @@
   }
 
   .mmoomm-browser-ui__ringo-participants {
-    max-block-size: min(8rem, 20dvh);
+    max-block-size: min(5rem, 12dvh);
     min-block-size: 0;
     overflow: auto;
   }
