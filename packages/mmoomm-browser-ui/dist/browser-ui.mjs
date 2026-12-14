@@ -3549,9 +3549,32 @@ var Ux=Object.defineProperty;var bi=(t,e)=>{for(var i in e)Ux(t,i,{get:e[i],enum
     grid-column: 1 / -1;
   }
 
+  .mmoomm-browser-ui__window[data-mmoomm-window='communications'] > .mmoomm-browser-ui__window-body {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
   .mmoomm-browser-ui__communications {
+    flex: 1 1 auto;
     block-size: 100%;
     min-block-size: 0;
+  }
+
+  .mmoomm-browser-ui__communications-ringo {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-inline-size: 0;
+    min-block-size: 0;
+  }
+
+  .mmoomm-browser-ui__alerts {
+    flex: 0 1 auto;
+    max-block-size: min(6rem, 12dvh);
+    min-inline-size: 0;
+    min-block-size: 0;
+    overflow: auto;
   }
 
   .mmoomm-browser-ui__ringo-content {
