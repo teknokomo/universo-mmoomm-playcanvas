@@ -10,6 +10,8 @@ const leaseShipId = '00000000-0000-7000-8000-000000000003'
 const leaseControllerId = '00000000-0000-7000-8000-000000000004'
 const leaseOperationId = '00000000-0000-7000-8000-000000000005'
 const leaseCancellationOperationId = '00000000-0000-7000-8000-000000000007'
+const missionListOperationId = '00000000-0000-7000-8000-000000000020'
+const economyBuyOperationId = '00000000-0000-7000-8000-000000000021'
 
 const createUuidV7Sequence = (initial: readonly string[] = []) => {
   const ids = [...initial]
@@ -512,7 +514,7 @@ describe('MMOOMM product widget controller', () => {
     })
     const { controller } = createController(request, undefined, {
       canControlScene: true,
-      createUuidV7: createUuidV7Sequence([leaseControllerId, leaseOperationId])
+      createUuidV7: createUuidV7Sequence([missionListOperationId, leaseControllerId, leaseOperationId])
     })
 
     try {
@@ -525,7 +527,11 @@ describe('MMOOMM product widget controller', () => {
       documentStub.visibilityState = 'hidden'
       visibilityListener?.()
       await vi.waitFor(() => {
-        const commands = request.mock.calls.filter(([input]) => input.path === '/mmoomm/commands')
+        const commands = request.mock.calls.filter(([input]) => {
+          if (input.path !== '/mmoomm/commands') return false
+          const commandName = (input.body as { commandName?: unknown } | undefined)?.commandName
+          return typeof commandName === 'string' && commandName.startsWith('mmoomm.control.')
+        })
         expect(commands).toHaveLength(2)
         expect((commands[1]?.[0].body as { commandName: string }).commandName).toBe('mmoomm.control.revoke')
       })
@@ -592,13 +598,13 @@ describe('MMOOMM product widget controller', () => {
 
     try {
       controller.start()
-      await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(2))
+      const miningCalls = () => request.mock.calls.filter(([input]) => input.path === '/economy/mining/state')
+      await vi.waitFor(() => expect(miningCalls()).toHaveLength(1))
       onVisibilityChange?.()
-      await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(4))
+      await vi.waitFor(() => expect(miningCalls()).toHaveLength(2))
 
-      const miningCalls = request.mock.calls.filter(([input]) => input.path === '/economy/mining/state')
-      expect(miningCalls).toHaveLength(2)
-      expect(miningCalls[0]?.[1]?.aborted).toBe(true)
+      const resolvedMiningCalls = miningCalls()
+      expect(resolvedMiningCalls[0]?.[1]?.aborted).toBe(true)
 
       responses[1]!.resolve(state)
       await vi.waitFor(() => expect(updateFromState).toHaveBeenCalledTimes(1))
@@ -696,7 +702,9 @@ describe('MMOOMM product widget controller', () => {
       }
       return {}
     })
-    const { controller, createUuidV7, invalidateQueryFamily } = createController(request)
+    const { controller, createUuidV7, invalidateQueryFamily } = createController(request, undefined, {
+      createUuidV7: createUuidV7Sequence([missionListOperationId, economyBuyOperationId])
+    })
     controller.start()
     controller.dispatch({ type: 'activate', actionId: 'open-economy' })
 
@@ -762,11 +770,11 @@ describe('MMOOMM product widget controller', () => {
           path: '/economy/buy',
           query: { workspaceId: 'workspace-1' },
           body: { nomenclatureCode: 'FUEL', quantity: 2 },
-          idempotencyKey
+          idempotencyKey: economyBuyOperationId
         }),
         expect.any(AbortSignal)
       )
-      expect(createUuidV7).toHaveBeenCalledTimes(1)
+      expect(createUuidV7).toHaveBeenCalledTimes(2)
       expect(invalidateQueryFamily).toHaveBeenCalledWith(['economy-summary'])
       expect(
         controller.getSnapshot().dialogs[0]?.sections.find((section) => section.id === 'wallet')?.rows?.[0]?.value.defaultValue
@@ -843,7 +851,7 @@ describe('MMOOMM product widget controller', () => {
       }
       const { controller } = createController(request, mining, {
         canControlScene: true,
-        createUuidV7: createUuidV7Sequence([leaseControllerId, leaseOperationId])
+        createUuidV7: createUuidV7Sequence([missionListOperationId, leaseControllerId, leaseOperationId])
       })
       controller.start()
       controller.setRealtimeStatus('connected')
@@ -1077,7 +1085,12 @@ describe('MMOOMM product widget controller', () => {
       return {}
     })
     const { controller } = createController(request, undefined, {
-      createUuidV7: createUuidV7Sequence([productionIds.operationId, productionIds.reserveOperationId, productionIds.jobId])
+      createUuidV7: createUuidV7Sequence([
+        missionListOperationId,
+        productionIds.operationId,
+        productionIds.reserveOperationId,
+        productionIds.jobId
+      ])
     })
     controller.start()
 
@@ -1093,7 +1106,11 @@ describe('MMOOMM product widget controller', () => {
       controller.dispatch({ type: 'activate', actionId: 'production-initialize' })
       await vi.waitFor(() => expect(controller.getSnapshot().panels.some((panel) => panel.id === 'production-recipes')).toBe(true))
 
-      const initializeCalls = request.mock.calls.filter(([input]) => input.path === '/mmoomm/commands')
+      const initializeCalls = request.mock.calls.filter(
+        ([input]) =>
+          input.path === '/mmoomm/commands' &&
+          (input.body as { commandName?: unknown } | undefined)?.commandName === 'mmoomm.production.initialize'
+      )
       expect(initializeCalls).toHaveLength(2)
       expect(initializeCalls[0]?.[0]).toMatchObject({
         method: 'POST',

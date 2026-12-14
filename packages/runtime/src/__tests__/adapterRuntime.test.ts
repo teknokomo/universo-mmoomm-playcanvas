@@ -287,8 +287,13 @@ describe('product PlayCanvas host adapters', () => {
     publishSnapshot(1, [snapshotPlacement])
 
     const root = app.root as unknown as { children: Array<{ name: string; destroyed: boolean }> }
-    const newerEntity = root.children.find((entity) => entity.name === `mmoomm-structure-${newerPlacement.placementId}`)
+    const newerEntity = root.children.find(
+      (entity) => entity.name === `mmoomm-structure-${newerPlacement.placementId}` && !entity.destroyed
+    )
     expect(newerEntity).toBeDefined()
+    expect(
+      root.children.filter((entity) => entity.name === `mmoomm-structure-${newerPlacement.placementId}` && !entity.destroyed)
+    ).toHaveLength(1)
     expect(root.children.some((entity) => entity.name === `mmoomm-structure-${snapshotPlacement.placementId}`)).toBe(true)
 
     publishSnapshot(3, [snapshotPlacement])
@@ -299,7 +304,9 @@ describe('product PlayCanvas host adapters', () => {
       placement: newerPlacement
     })
     expect(newerEntity?.destroyed).toBe(true)
-    expect(root.children.filter((entity) => entity.name === `mmoomm-structure-${newerPlacement.placementId}`)).toHaveLength(1)
+    expect(
+      root.children.filter((entity) => entity.name === `mmoomm-structure-${newerPlacement.placementId}` && !entity.destroyed)
+    ).toHaveLength(0)
 
     mount.dispose?.()
   })
@@ -380,6 +387,7 @@ describe('product PlayCanvas host adapters', () => {
     const controllerId = '00000000-0000-7000-8000-000000000004'
     const operationId = '00000000-0000-7000-8000-000000000005'
     const revokeOperationId = '00000000-0000-7000-8000-000000000006'
+    const missionListOperationId = '00000000-0000-7000-8000-000000000020'
     const leaseRequest = vi.fn(async (input: PlayCanvasWidgetApiRequest) => {
       if (input.path !== '/mmoomm/commands') return {}
       const body = input.body as { operationId: string; commandName: string; payload?: { controllerId?: string } }
@@ -400,7 +408,13 @@ describe('product PlayCanvas host adapters', () => {
       }
       return response
     })
-    const controlRequests = () => leaseRequest.mock.calls.filter(([input]) => input.path === '/mmoomm/commands')
+    const controlRequests = () =>
+      leaseRequest.mock.calls.filter(
+        ([input]) =>
+          input.path === '/mmoomm/commands' &&
+          typeof (input.body as { commandName?: unknown } | undefined)?.commandName === 'string' &&
+          (input.body as { commandName: string }).commandName.startsWith('mmoomm.control.')
+      )
     connectMmoommRealtimeMock.mockImplementationOnce(
       (options: {
         canvas: HTMLCanvasElement
@@ -424,7 +438,12 @@ describe('product PlayCanvas host adapters', () => {
       canControlScene: true,
       widgetCapabilities: {
         data: { request: leaseRequest, invalidateQueryFamily: vi.fn(async () => undefined) },
-        createUuidV7: vi.fn().mockReturnValueOnce(controllerId).mockReturnValueOnce(operationId).mockReturnValueOnce(revokeOperationId)
+        createUuidV7: vi
+          .fn()
+          .mockReturnValueOnce(missionListOperationId)
+          .mockReturnValueOnce(controllerId)
+          .mockReturnValueOnce(operationId)
+          .mockReturnValueOnce(revokeOperationId)
       }
     })
     const mount = adapter.mount({ app: createApp(), canvas, container: {} as HTMLDivElement })
