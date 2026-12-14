@@ -3548,6 +3548,25 @@ var Ux=Object.defineProperty;var bi=(t,e)=>{for(var i in e)Ux(t,i,{get:e[i],enum
   .mmoomm-browser-ui__window[data-mmoomm-window='communications'] {
     grid-column: 1 / -1;
   }
+
+  .mmoomm-browser-ui__communications {
+    min-block-size: 0;
+  }
+
+  .mmoomm-browser-ui__ringo-content {
+    grid-template-rows: minmax(0, 1fr);
+    min-block-size: 0;
+  }
+
+  .mmoomm-browser-ui__ringo-participants {
+    max-block-size: min(8rem, 20dvh);
+    min-block-size: 0;
+    overflow: auto;
+  }
+
+  .mmoomm-browser-ui__ringo-messages {
+    min-block-size: 0;
+  }
 }
 
 @media (max-width: 42rem) {
