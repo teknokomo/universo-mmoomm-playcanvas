@@ -1195,6 +1195,7 @@ const createMmoommRoomPolicy = (context, capabilities) => {
             if (!runtime)
                 return null;
             return {
+                shipId: runtime.shipId,
                 position: { ...runtime.movement.position },
                 stations: Object.entries(options.targetObjects).map(([id, position]) => ({ id, position: { ...position } }))
             };

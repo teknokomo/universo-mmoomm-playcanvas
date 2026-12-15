@@ -1286,6 +1286,7 @@ export const createMmoommRoomPolicy = (
       const runtime = shipId ? ships.get(shipId) : undefined
       if (!runtime) return null
       return {
+        shipId: runtime.shipId,
         position: { ...runtime.movement.position },
         stations: Object.entries(options.targetObjects).map(([id, position]) => ({ id, position: { ...position } }))
       }

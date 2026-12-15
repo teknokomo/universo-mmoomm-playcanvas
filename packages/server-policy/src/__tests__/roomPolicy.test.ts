@@ -1651,6 +1651,7 @@ describe('MMOOMM neutral room policy', () => {
     runtime.policy.onHostEvent(createControllerLeaseEvent({ position: { x: 2, y: 3, z: 4 } }), 'user-a')
     const shipId = [...runtime.state.ships.keys()][0]
     expect(runtime.policy.resolveParticipantContext('user-a')).toEqual({
+      shipId,
       position: { x: 2, y: 3, z: 4 },
       stations: [{ id: 'station', position: { x: 100, y: 5, z: 0 } }]
     })

@@ -10,10 +10,102 @@ const CURRENCY_CODE = 'CR'
 const SELL_NOMENCLATURE_CODE = 'ORE'
 const WALLET_LEDGER_CODE = 'WalletLedger'
 const INVENTORY_LEDGER_CODE = 'InventoryLedger'
+const MAX_OPERATION_AMOUNT_TEXT_LENGTH = 128
+const MAX_OPERATION_AMOUNT_EXPONENT = 128
+// Must match the canonical Operation.TotalPrice scale in generator/data.ts.
+const MARKET_TOTAL_PRICE_SCALE = 3
 
-const toNumber = (value, fallback = 0) => {
-  const numeric = typeof value === 'number' ? value : Number(value)
-  return Number.isFinite(numeric) ? numeric : fallback
+const normalizeDecimal = (coefficient, scale) => {
+  let normalizedCoefficient = coefficient
+  let normalizedScale = scale
+  while (normalizedScale > 0 && normalizedCoefficient % 10n === 0n) {
+    normalizedCoefficient /= 10n
+    normalizedScale -= 1
+  }
+  return { coefficient: normalizedCoefficient, scale: normalizedScale }
+}
+
+const parseServerStampedAmount = (value, fieldName) => {
+  const raw = typeof value === 'number' && Number.isFinite(value) ? String(value) : typeof value === 'string' ? value.trim() : ''
+  if (!raw || raw.length > MAX_OPERATION_AMOUNT_TEXT_LENGTH) {
+    throw new Error(`Economy operation has an invalid server-stamped ${fieldName}`)
+  }
+
+  const match = raw.match(/^([+-]?)(\d*)(?:\.(\d*))?(?:e([+-]?\d+))?$/iu)
+  const integerDigits = match?.[2] ?? ''
+  const fractionalDigits = match?.[3] ?? ''
+  const exponent = Number(match?.[4] ?? '0')
+  if (
+    !match ||
+    (!integerDigits && !fractionalDigits) ||
+    !Number.isSafeInteger(exponent) ||
+    Math.abs(exponent) > MAX_OPERATION_AMOUNT_EXPONENT
+  ) {
+    throw new Error(`Economy operation has an invalid server-stamped ${fieldName}`)
+  }
+
+  let coefficient = BigInt(`${match[1] === '-' ? '-' : ''}${integerDigits || '0'}${fractionalDigits}`)
+  let scale = fractionalDigits.length - exponent
+  if (scale < 0) {
+    coefficient *= 10n ** BigInt(-scale)
+    scale = 0
+  }
+  const decimal = normalizeDecimal(coefficient, scale)
+  const numeric = Number(raw)
+  if (!Number.isFinite(numeric) || (decimal.coefficient !== 0n && numeric === 0)) {
+    throw new Error(`Economy operation has an invalid server-stamped ${fieldName}`)
+  }
+  return { ...decimal, numeric }
+}
+
+const roundDecimalToScale = (decimal, targetScale) => {
+  const scaleDelta = targetScale - decimal.scale
+  if (scaleDelta >= 0) {
+    return normalizeDecimal(decimal.coefficient * 10n ** BigInt(scaleDelta), targetScale)
+  }
+
+  const divisor = 10n ** BigInt(-scaleDelta)
+  let roundedCoefficient = decimal.coefficient / divisor
+  const remainder = decimal.coefficient % divisor
+  const remainderMagnitude = remainder < 0n ? -remainder : remainder
+  if (remainderMagnitude * 2n >= divisor) roundedCoefficient += decimal.coefficient < 0n ? -1n : 1n
+  return normalizeDecimal(roundedCoefficient, targetScale)
+}
+
+const marketTotalMatches = (quantity, unitPrice, totalPrice) => {
+  const exactProduct = normalizeDecimal(quantity.coefficient * unitPrice.coefficient, quantity.scale + unitPrice.scale)
+  const expectedTotal = roundDecimalToScale(exactProduct, MARKET_TOTAL_PRICE_SCALE)
+  const actualTotal = roundDecimalToScale(totalPrice, MARKET_TOTAL_PRICE_SCALE)
+  return expectedTotal.coefficient === actualTotal.coefficient && expectedTotal.scale === actualTotal.scale
+}
+
+const resolveMarketOperationKind = (operationKind, nomenclatureCode, quantity, unitPrice, totalPrice) => {
+  if (operationKind === 'StarterGrant') {
+    if (!(quantity.numeric > 0) || unitPrice.numeric !== 0 || !(totalPrice.numeric > 0)) {
+      throw new Error('Starter grant operation has invalid server-stamped amounts')
+    }
+    return 'starterGrant'
+  }
+
+  if (operationKind !== 'Sell' && operationKind !== 'Buy') {
+    throw new Error('Economy operation has an unsupported server-stamped OperationKind')
+  }
+  if (!(quantity.numeric > 0) || !(unitPrice.numeric > 0) || !(totalPrice.numeric > 0)) {
+    throw new Error('Economy operation has invalid server-stamped market amounts')
+  }
+  if (totalPrice.scale > MARKET_TOTAL_PRICE_SCALE) {
+    throw new Error('Economy operation TotalPrice exceeds its canonical scale')
+  }
+  if (
+    (operationKind === 'Sell' && nomenclatureCode !== SELL_NOMENCLATURE_CODE) ||
+    (operationKind === 'Buy' && nomenclatureCode === SELL_NOMENCLATURE_CODE)
+  ) {
+    throw new Error('Economy operation kind does not match its server-stamped nomenclature')
+  }
+  if (!marketTotalMatches(quantity, unitPrice, totalPrice)) {
+    throw new Error('Economy operation TotalPrice does not match its server-stamped quantity and unit price')
+  }
+  return operationKind === 'Sell' ? 'sell' : 'buy'
 }
 
 const readText = (record, ...keys) => {
@@ -83,13 +175,6 @@ export default class MmoommEconomyPostingModule extends ExtensionModule {
     const nomenclatureRefId = readText(operation, 'Nomenclature')
     const stationRefId = readText(operation, 'Station')
     const operationTypeRefId = readText(operation, 'OperationType')
-    const quantity = toNumber(operation.Quantity, 0)
-    const unitPrice = toNumber(operation.UnitPrice, 0)
-    // Normalized early: the Mine branch (declared below) validates the
-    // zero-price contract before the fail-closed stamps section runs.
-    const totalPrice = toNumber(operation.TotalPrice, 0)
-    const occurredAt = readOccurredAt(operation, 'OccurredAt') ?? new Date().toISOString()
-
     // Every operation kind, including Mine, must originate from the economy
     // service. Missing fields must not collapse to zero-valued server stamps.
     if (operation.TotalPrice === undefined || operation.TotalPrice === null || operation.TotalPrice === '') {
@@ -101,6 +186,14 @@ export default class MmoommEconomyPostingModule extends ExtensionModule {
     if (operation.UnitPrice === undefined || operation.UnitPrice === null || operation.UnitPrice === '') {
       throw new Error('Economy operation is missing the server-stamped UnitPrice')
     }
+
+    const quantityAmount = parseServerStampedAmount(operation.Quantity, 'Quantity')
+    const unitPriceAmount = parseServerStampedAmount(operation.UnitPrice, 'UnitPrice')
+    const totalPriceAmount = parseServerStampedAmount(operation.TotalPrice, 'TotalPrice')
+    const quantity = quantityAmount.numeric
+    const unitPrice = unitPriceAmount.numeric
+    const totalPrice = totalPriceAmount.numeric
+    const occurredAt = readOccurredAt(operation, 'OccurredAt') ?? new Date().toISOString()
 
     let wallet = null
     if (walletRefId) {
@@ -214,16 +307,10 @@ export default class MmoommEconomyPostingModule extends ExtensionModule {
       }
     }
 
-    // The OperationType enumeration value codename is not readable through the
-    // Record API (enumeration values carry no components), so the semantic kind
-    // is derived from server-authoritative row fields: UnitPrice === 0 marks the
-    // once-only StarterGrant (posted at zero price by the economy service);
-    // otherwise the market side mirrors runtimeEconomySupport MARKET_SIDE_CONFIGS
-    // (ORE -> sell, FUEL -> buy). The ledger OperationType dimension carries the
-    // enumeration value id passthrough for server-side label resolution.
-    // TZ §10.3: rows authored before the OperationKind field keep this
-    // heuristic; new StarterGrant/Sell/Buy/Mine rows are stamped server-side.
-    const kind = unitPrice === 0 ? 'starterGrant' : nomenclatureCode === SELL_NOMENCLATURE_CODE ? 'sell' : 'buy'
+    // OperationKind is server-stamped by the economy service. This explicit
+    // discriminator prevents a tiny nonzero price from becoming a grant after
+    // numeric conversion and keeps the ledger side bound to the policy intent.
+    const kind = resolveMarketOperationKind(operationKind, nomenclatureCode, quantityAmount, unitPriceAmount, totalPriceAmount)
 
     // TotalPrice is stamped by the economy service from the EconomyConstants
     // set: the positive monetary magnitude of the operation (trades: quantity
