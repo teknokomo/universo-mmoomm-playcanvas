@@ -341,6 +341,7 @@ const connectMmoommRealtime = (options) => {
                 predictionQueueRef.current = [];
                 resolveFlightControl()?.clearAuthoritativeState();
                 resolveFlightControl()?.setPendingPredictionCount(0);
+                options.onGateTransferHandoff?.();
                 onLocalShipAssigned?.(false);
                 void reconnectAfterGateTransferHandoff(joinedRoom, nextHandoff.transferId).finally(() => {
                     handoffInFlight = false;

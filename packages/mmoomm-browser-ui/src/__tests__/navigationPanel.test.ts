@@ -86,6 +86,7 @@ describe('MMOOMM navigation panel', () => {
     expect(commit).toHaveBeenCalledWith({ operationId: ids[2], transferId: ids[1] })
     expect(arrive).toHaveBeenCalledWith({ operationId: ids[3], transferId: ids[1] })
     await vi.waitFor(() => expect(snapshotMock).toHaveBeenCalledTimes(2))
+    expect(container.textContent).toContain('Arrived in the destination world.')
     const recoverButton = [...container.querySelectorAll<HTMLButtonElement>('.mmoomm-browser-ui__navigation-actions .pcui-button')].find(
       (button) => button.textContent === 'Continue or recover transfer'
     )

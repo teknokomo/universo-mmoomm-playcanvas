@@ -187,4 +187,95 @@ describe('MMOOMM ship operations policy', () => {
       }
     })
   })
+
+  it('calculates fractional cargo weight and volume with exact thousandth quantities', () => {
+    const result = calculateMmoommShipOperationsCargo({
+      cargo: { ORE: 0.1 },
+      fitting: emptyFitting,
+      model: { ...model, cargoMassCapacityGrams: 100, cargoVolumeCapacityMilliliters: 40 },
+      items
+    })
+
+    expect(result).toEqual({
+      ok: true,
+      value: {
+        cargo: { ORE: 0.1 },
+        fitting: emptyFitting,
+        massGrams: 100,
+        massCapacityGrams: 100,
+        volumeMilliliters: 40,
+        volumeCapacityMilliliters: 40,
+        powerUsed: 0,
+        powerCapacity: 10
+      }
+    })
+  })
+
+  it('preserves fractional inventory across integer transfers and exact addition/subtraction', () => {
+    const toShip = transferMmoommShipInventory({
+      shipCargo: { ORE: 0.1 },
+      stationStock: { ORE: 2 },
+      itemCode: 'ORE',
+      quantity: 1,
+      direction: 'to_ship',
+      fitting: emptyFitting,
+      model,
+      items
+    })
+
+    expect(toShip.ok).toBe(true)
+    if (!toShip.ok) return
+    expect(toShip.value.shipCargo).toEqual({ ORE: 1.1 })
+    expect(toShip.value.stationStock).toEqual({ ORE: 1 })
+
+    const toStation = transferMmoommShipInventory({
+      shipCargo: toShip.value.shipCargo,
+      stationStock: toShip.value.stationStock,
+      itemCode: 'ORE',
+      quantity: 1,
+      direction: 'to_station',
+      fitting: emptyFitting,
+      model,
+      items
+    })
+
+    expect(toStation.ok).toBe(true)
+    if (!toStation.ok) return
+    expect(toStation.value.shipCargo).toEqual({ ORE: 0.1 })
+    expect(toStation.value.stationStock).toEqual({ ORE: 2 })
+  })
+
+  it('limits cargo precision to three decimal places while keeping transfers integral', () => {
+    const overPrecision = calculateMmoommShipOperationsCargo({
+      cargo: { ORE: 0.0001 },
+      fitting: emptyFitting,
+      model,
+      items
+    })
+    const fractionalTransfer = transferMmoommShipInventory({
+      shipCargo: {},
+      stationStock: { ORE: 1 },
+      itemCode: 'ORE',
+      quantity: 0.1,
+      direction: 'to_ship',
+      fitting: emptyFitting,
+      model,
+      items
+    })
+
+    expect(overPrecision).toEqual({ ok: false, code: 'INVALID_CATALOG' })
+    expect(fractionalTransfer).toEqual({ ok: false, code: 'INVALID_QUANTITY' })
+  })
+
+  it('keeps fitted item counts integral while allowing fractional stackable cargo', () => {
+    const fractionalFittedItem = validateMmoommShipFitting({
+      cargo: { LASER: 0.5, ORE: 0.1 },
+      currentFitting: emptyFitting,
+      assignments: emptyFitting,
+      model,
+      items
+    })
+
+    expect(fractionalFittedItem).toEqual({ ok: false, code: 'INVALID_QUANTITY' })
+  })
 })

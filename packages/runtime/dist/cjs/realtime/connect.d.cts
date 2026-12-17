@@ -39,6 +39,7 @@ export interface MmoommRealtimeConnectionOptions {
     onRealtimeStatus?(status: MmoommRealtimeStatus): void;
     onParticipantSummary?(summary: MmoommParticipantSummary): void;
     onLocalShipAssigned?(assigned: boolean): void;
+    onGateTransferHandoff?(): void;
     onStructurePlacementUpdated?(event: MmoommStructurePlacementUpdatedMessage): void;
     onShipIntegrityUpdated?(event: MmoommShipIntegrityUpdatedMessage): void;
     onLogisticsShipmentUpdated?(): void;

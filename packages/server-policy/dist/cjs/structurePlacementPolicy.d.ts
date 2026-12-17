@@ -147,6 +147,10 @@ export type MmoommStructurePlacementHostCommand = Readonly<{
     type: 'compare_and_set_structure_placement_state';
     expectedRevision: number;
     nextState: MmoommStructurePlacementState;
+    inventoryDebits: readonly Readonly<{
+        itemCode: string;
+        quantity: number;
+    }>[];
 }>;
 export declare const createMmoommStructurePlacementState: (input: Readonly<{
     worldId: string;

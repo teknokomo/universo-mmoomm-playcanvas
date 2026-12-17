@@ -34,6 +34,7 @@ export interface WidgetControlLeaseManager {
     isReleaseRequested(): boolean;
     acquire(): void;
     release(): void;
+    clearAfterServerRevocation(): void;
     clearTimers(): void;
 }
 /** Build an English and Russian text value for a control-lease action. */

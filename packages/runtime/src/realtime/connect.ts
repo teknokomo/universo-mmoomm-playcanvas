@@ -52,6 +52,7 @@ export interface MmoommRealtimeConnectionOptions {
   onRealtimeStatus?(status: MmoommRealtimeStatus): void
   onParticipantSummary?(summary: MmoommParticipantSummary): void
   onLocalShipAssigned?(assigned: boolean): void
+  onGateTransferHandoff?(): void
   onStructurePlacementUpdated?(event: MmoommStructurePlacementUpdatedMessage): void
   onShipIntegrityUpdated?(event: MmoommShipIntegrityUpdatedMessage): void
   onLogisticsShipmentUpdated?(): void
@@ -391,6 +392,7 @@ export const connectMmoommRealtime = (options: MmoommRealtimeConnectionOptions):
           predictionQueueRef.current = []
           resolveFlightControl()?.clearAuthoritativeState()
           resolveFlightControl()?.setPendingPredictionCount(0)
+          options.onGateTransferHandoff?.()
           onLocalShipAssigned?.(false)
           void reconnectAfterGateTransferHandoff(joinedRoom, nextHandoff.transferId).finally(() => {
             handoffInFlight = false

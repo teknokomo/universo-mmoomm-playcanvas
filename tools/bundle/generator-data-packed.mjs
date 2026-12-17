@@ -69,7 +69,6 @@ var SHIP_OPERATIONS_DOMAIN_DATA = {
         { codename: 'ShipId', dataType: 'REF', required: true, serverOwned: true, ref: { kind: 'object', codename: 'FlightShip' } },
         { codename: 'OwnerUserId', dataType: 'STRING', required: true, serverOwned: true },
         { codename: 'ModelCode', dataType: 'STRING', required: true, serverOwned: true },
-        { codename: 'CargoJson', dataType: 'STRING', required: true, serverOwned: true },
         { codename: 'FittingJson', dataType: 'STRING', required: true, serverOwned: true },
         { codename: 'PresetsJson', dataType: 'STRING', required: true, serverOwned: true },
         { codename: 'UpdatedAtMs', dataType: 'NUMBER', precision: 15, required: true, serverOwned: true }
@@ -1652,7 +1651,7 @@ var MMOOMM_GENERATOR_DEFINITION = {
           { codename: 'Name', dataType: 'STRING' },
           { codename: 'Unit', dataType: 'REF', ref: { kind: 'enumeration', codename: UNIT_ENUM } },
           { codename: 'MassPerUnit', dataType: 'NUMBER', required: true, scale: 3 },
-          { codename: 'VolumePerUnit', dataType: 'NUMBER', scale: 3 },
+          { codename: 'VolumePerUnit', dataType: 'NUMBER', scale: 6 },
           { codename: 'BasePrice', dataType: 'NUMBER', required: true },
           { codename: 'Status', dataType: 'STRING' }
         ]
@@ -1785,7 +1784,7 @@ var MMOOMM_GENERATOR_DEFINITION = {
           Name: 'Ore',
           Unit: { enumerationCodename: UNIT_ENUM, valueCodename: 'Kg' },
           MassPerUnit: 1,
-          VolumePerUnit: 1e-3,
+          VolumePerUnit: 4e-4,
           BasePrice: ORE_PRICE_PER_KG,
           Status: 'Active'
         }
@@ -1811,7 +1810,7 @@ var MMOOMM_GENERATOR_DEFINITION = {
           Name: 'Alloy',
           Unit: { enumerationCodename: UNIT_ENUM, valueCodename: 'Kg' },
           MassPerUnit: 1,
-          VolumePerUnit: 1e-3,
+          VolumePerUnit: 3e-4,
           BasePrice: 20,
           Status: 'Active'
         }
@@ -1839,6 +1838,45 @@ var MMOOMM_GENERATOR_DEFINITION = {
           MassPerUnit: 5.6,
           VolumePerUnit: 6e-3,
           BasePrice: 90,
+          Status: 'Active'
+        }
+      },
+      {
+        objectCodename: NOMENCLATURE_CODE,
+        key: 'power-cell',
+        data: {
+          Code: 'POWER_CELL',
+          Name: 'Power cell',
+          Unit: { enumerationCodename: UNIT_ENUM, valueCodename: 'Unit' },
+          MassPerUnit: 0.5,
+          VolumePerUnit: 5e-4,
+          BasePrice: 5,
+          Status: 'Active'
+        }
+      },
+      {
+        objectCodename: NOMENCLATURE_CODE,
+        key: 'mining-laser',
+        data: {
+          Code: 'MINING_LASER',
+          Name: 'Mining laser',
+          Unit: { enumerationCodename: UNIT_ENUM, valueCodename: 'Unit' },
+          MassPerUnit: 25,
+          VolumePerUnit: 0.03,
+          BasePrice: 80,
+          Status: 'Active'
+        }
+      },
+      {
+        objectCodename: NOMENCLATURE_CODE,
+        key: 'cargo-expander',
+        data: {
+          Code: 'CARGO_EXPANDER',
+          Name: 'Cargo expander',
+          Unit: { enumerationCodename: UNIT_ENUM, valueCodename: 'Unit' },
+          MassPerUnit: 15,
+          VolumePerUnit: 0.02,
+          BasePrice: 120,
           Status: 'Active'
         }
       }

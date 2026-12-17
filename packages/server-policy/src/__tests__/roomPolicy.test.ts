@@ -435,6 +435,73 @@ describe('MMOOMM neutral room policy', () => {
     expect((pilot.send as ReturnType<typeof vi.fn>).mock.calls.length).toBe(sentBeforeLimit + 1)
   })
 
+  it('separates newly rehydrated active ships that share a persisted position and keeps them movable', () => {
+    const runtime = setup()
+    runtime.policy.onCreate()
+    const ownerA = runtime.client('session-spawn-owner-a', 'user-a')
+    const ownerB = runtime.client('session-spawn-owner-b', 'user-b')
+    const sharedPosition = { x: -120, y: 0, z: 0 }
+    runtime.policy.onHostEvent(createControllerLeaseEvent({ position: sharedPosition }), 'user-a')
+    runtime.policy.onJoin(ownerB)
+
+    const secondShipId = '019ccefc-2f7b-7b36-82f4-85cdb1320048'
+    runtime.policy.onHostEvent(
+      createControllerLeaseEvent(
+        {
+          shipId: secondShipId,
+          position: sharedPosition,
+          controllerId: 'controller-b',
+          shipStateVersion: 1,
+          fencingToken: 1
+        },
+        { operationId: '019ccefc-2f7b-7b36-82f4-85cdb1320049', aggregateId: secondShipId }
+      ),
+      'user-b'
+    )
+    runtime.policy.onJoin(ownerA)
+
+    const firstShip = runtime.state.ships.get(PERSISTED_SHIP_ID)
+    const secondShip = runtime.state.ships.get(secondShipId)
+    expect(firstShip).toBeDefined()
+    expect(secondShip).toBeDefined()
+    expect(firstShip?.position).toEqual(sharedPosition)
+    expect(secondShip?.position).not.toEqual(sharedPosition)
+    const separation = Math.hypot(
+      firstShip!.position.x - secondShip!.position.x,
+      firstShip!.position.y - secondShip!.position.y,
+      firstShip!.position.z - secondShip!.position.z
+    )
+    expect(separation).toBeGreaterThan(20)
+
+    runtime.policy.onMessage(ownerB, 'intent', {
+      ...controlledIntent({
+        type: 'move_to_point',
+        target: { x: secondShip!.position.x + 120, y: 0, z: secondShip!.position.z },
+        seq: 1
+      }),
+      controllerId: 'controller-b',
+      fencingToken: 1
+    })
+    runtime.policy.onTick(100)
+
+    expect(secondShip?.lastProcessedInputSeq).toBe(1)
+    expect(secondShip?.position).not.toEqual({ ...sharedPosition })
+  })
+
+  it('fails closed without publishing a rehydrated ship when no safe spawn exists', () => {
+    const runtime = setup({
+      serverRoomOptions: {
+        spawnMaxAttempts: 1,
+        guardBoxes: [{ center: { x: 24, y: 0, z: -12 }, halfExtents: { x: 10_000, y: 10_000, z: 10_000 } }]
+      }
+    })
+    runtime.policy.onCreate()
+
+    expect(() => grantControlLease(runtime)).toThrow('MMOOMM_ROOM_SPAWN_UNAVAILABLE')
+    expect(runtime.state.ships.size).toBe(0)
+    expect(runtime.capabilities.broadcast).not.toHaveBeenCalled()
+  })
+
   it('requires the live controller lease and exact fencing token for every movement write', () => {
     const runtime = setup()
     runtime.policy.onCreate()
@@ -561,6 +628,39 @@ describe('MMOOMM neutral room policy', () => {
     runtime.policy.onMessage(pilot, 'intent', controlledIntent({ type: 'move_to_point', target: { x: 80, y: 0, z: 0 }, seq: 2 }))
     runtime.policy.onTick(100)
     expect(runtime.state.ships.get(shipId).lastProcessedInputSeq).toBe(1)
+    expect(pilot.send).not.toHaveBeenCalledWith(
+      MMOOMM_CONTROL_LEASE_APPLIED_MESSAGE_TYPE,
+      expect.objectContaining({ operationId: '019ccefc-2f7b-7b36-82f4-85cdb1320015' })
+    )
+  })
+
+  it('acknowledges a stale same-token renewal when newer room state already subsumes it', () => {
+    const runtime = setup()
+    runtime.policy.onCreate()
+    const pilot = runtime.client('session-lease-renewal-subsumed')
+    runtime.policy.onJoin(pilot)
+    grantControlLease(runtime)
+
+    runtime.policy.onHostEvent(
+      createControllerLeaseEvent(
+        { shipStateVersion: 3, fencingToken: 1, expiresAtMs: 45_000 },
+        { operationId: '019ccefc-2f7b-7b36-82f4-85cdb1320018' }
+      ),
+      'user-a'
+    )
+    runtime.policy.onHostEvent(
+      createControllerLeaseEvent(
+        { shipStateVersion: 2, fencingToken: 1, expiresAtMs: 30_000 },
+        { operationId: '019ccefc-2f7b-7b36-82f4-85cdb1320019' }
+      ),
+      'user-a'
+    )
+
+    expect(pilot.send).toHaveBeenCalledWith(MMOOMM_CONTROL_LEASE_APPLIED_MESSAGE_TYPE, {
+      operationId: '019ccefc-2f7b-7b36-82f4-85cdb1320019',
+      shipId: PERSISTED_SHIP_ID,
+      fencingToken: 1
+    })
   })
 
   it('requires a separate trusted actor for persisted host events and excludes it from the payload', () => {
@@ -779,6 +879,86 @@ describe('MMOOMM neutral room policy', () => {
       position: { x: 18, y: 3, z: -9 }
     })
     expect(pilot.send).toHaveBeenCalledWith('local_ship_assigned', { shipId: PERSISTED_SHIP_ID })
+  })
+
+  it('rehydrates an arrived ship without restoring the revoked source-room control lease', () => {
+    const runtime = setup({}, DESTINATION_SCOPE_ID)
+    runtime.policy.onCreate()
+    const pilot = runtime.client('session-gate-destination-snapshot')
+    expect(runtime.policy.onJoin(pilot)).toBe(true)
+
+    runtime.policy.onHostEvent(
+      createShipIntegrityUpdatedEvent(
+        {
+          revision: 2,
+          integrity: 75_000,
+          maxIntegrity: 100_000,
+          disabled: false,
+          shipStateVersion: 4,
+          controllerId: null,
+          fencingToken: 2,
+          expiresAtMs: null,
+          position: { x: 400, y: 12, z: -100 }
+        },
+        { operationId: '019ccefc-2f7b-7b36-82f4-85cdb1320041' }
+      ),
+      'user-a'
+    )
+
+    expect(pilot.send).toHaveBeenCalledWith('local_ship_assigned', { shipId: PERSISTED_SHIP_ID })
+    expect(runtime.state.ships.get(PERSISTED_SHIP_ID)?.position).toEqual({ x: 400, y: 12, z: -100 })
+    runtime.policy.onMessage(pilot, 'intent', controlledIntent({ type: 'move_to_point', target: { x: 500, y: 12, z: -100 }, seq: 1 }))
+    runtime.policy.onTick(100)
+    expect(runtime.state.ships.get(PERSISTED_SHIP_ID)?.lastProcessedInputSeq).toBe(0)
+  })
+
+  it('accepts the first controlled intent after a destination snapshot receives a fresh lease', () => {
+    const runtime = setup({}, DESTINATION_SCOPE_ID)
+    runtime.policy.onCreate()
+    const pilot = runtime.client('session-gate-destination-fresh-lease')
+    expect(runtime.policy.onJoin(pilot)).toBe(true)
+
+    runtime.policy.onHostEvent(
+      createShipIntegrityUpdatedEvent(
+        {
+          revision: 2,
+          integrity: 75_000,
+          maxIntegrity: 100_000,
+          disabled: false,
+          shipStateVersion: 4,
+          controllerId: null,
+          fencingToken: 2,
+          expiresAtMs: null,
+          position: { x: 400, y: 12, z: -100 }
+        },
+        { operationId: '019ccefc-2f7b-7b36-82f4-85cdb1320045' }
+      ),
+      'user-a'
+    )
+    runtime.policy.onHostEvent(
+      createControllerLeaseEvent(
+        {
+          shipStateVersion: 5,
+          controllerId: 'controller-b',
+          fencingToken: 3,
+          expiresAtMs: 20_000,
+          position: { x: 400, y: 12, z: -100 }
+        },
+        { operationId: '019ccefc-2f7b-7b36-82f4-85cdb1320046' }
+      ),
+      'user-a'
+    )
+
+    runtime.policy.onMessage(pilot, 'intent', {
+      type: 'move_to_point',
+      target: { x: 500, y: 12, z: -100 },
+      seq: 1,
+      controllerId: 'controller-b',
+      fencingToken: 3
+    })
+    runtime.policy.onTick(100)
+
+    expect(runtime.state.ships.get(PERSISTED_SHIP_ID)?.lastProcessedInputSeq).toBe(1)
   })
 
   it('rejects invalid ship-integrity aggregates, revisions, ranges, and extra payload fields', () => {
@@ -1471,6 +1651,7 @@ describe('MMOOMM neutral room policy', () => {
     runtime.policy.onHostEvent(createControllerLeaseEvent({ position: { x: 2, y: 3, z: 4 } }), 'user-a')
     const shipId = [...runtime.state.ships.keys()][0]
     expect(runtime.policy.resolveParticipantContext('user-a')).toEqual({
+      shipId,
       position: { x: 2, y: 3, z: 4 },
       stations: [{ id: 'station', position: { x: 100, y: 5, z: 0 } }]
     })

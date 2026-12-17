@@ -58,7 +58,6 @@ export const SHIP_OPERATIONS_DOMAIN_DATA = {
         { codename: 'ShipId', dataType: 'REF', required: true, serverOwned: true, ref: { kind: 'object', codename: 'FlightShip' } },
         { codename: 'OwnerUserId', dataType: 'STRING', required: true, serverOwned: true },
         { codename: 'ModelCode', dataType: 'STRING', required: true, serverOwned: true },
-        { codename: 'CargoJson', dataType: 'STRING', required: true, serverOwned: true },
         { codename: 'FittingJson', dataType: 'STRING', required: true, serverOwned: true },
         { codename: 'PresetsJson', dataType: 'STRING', required: true, serverOwned: true },
         { codename: 'UpdatedAtMs', dataType: 'NUMBER', precision: 15, required: true, serverOwned: true }

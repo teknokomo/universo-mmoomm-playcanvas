@@ -466,7 +466,10 @@ export const createMmoommRoomPolicy = (context, capabilities) => {
             .reverse()
             .find((session) => session.client.displayName?.trim())
             ?.client.displayName?.trim();
-        const movement = primitives.createStoppedMovementState(position);
+        const spawnPosition = simulation.resolveSpawnPosition(ships, position);
+        if (!spawnPosition)
+            throw new Error('MMOOMM_ROOM_SPAWN_UNAVAILABLE');
+        const movement = primitives.createStoppedMovementState(spawnPosition);
         const runtime = {
             shipId,
             ownerUserId,
@@ -580,12 +583,20 @@ export const createMmoommRoomPolicy = (context, capabilities) => {
         state.ships.delete(runtime.shipId);
         sequenceByShip.delete(runtime.shipId);
     };
-    const sendControllerLeaseAppliedAcknowledgement = (runtime, operationId) => {
+    const sendControllerLeaseAppliedAcknowledgement = (runtime, operationId, expectedLease) => {
         const lease = runtime.controllerLease;
+        const currentLeaseSubsumesExpected = Boolean(expectedLease?.controllerId &&
+            expectedLease.expiresAtMs !== null &&
+            lease &&
+            lease.controllerId === expectedLease.controllerId &&
+            lease.fencingToken === expectedLease.fencingToken &&
+            runtime.controllerFencingToken === expectedLease.fencingToken &&
+            lease.expiresAtMs >= expectedLease.expiresAtMs &&
+            lease.expiresAtMs > capabilities.now());
         if (!operationId ||
-            runtime.controllerLeaseOperationId !== operationId ||
             !lease ||
-            lease.fencingToken !== runtime.controllerFencingToken) {
+            lease.fencingToken !== runtime.controllerFencingToken ||
+            (runtime.controllerLeaseOperationId !== operationId && !currentLeaseSubsumesExpected)) {
             return;
         }
         const payload = { operationId, shipId: runtime.shipId, fencingToken: lease.fencingToken };
@@ -1117,7 +1128,7 @@ export const createMmoommRoomPolicy = (context, capabilities) => {
                     const runtimeShipId = shipsByUser.get(actorId);
                     const runtime = runtimeShipId ? ships.get(runtimeShipId) : undefined;
                     if (runtime)
-                        sendControllerLeaseAppliedAcknowledgement(runtime, hostEvent.operationId);
+                        sendControllerLeaseAppliedAcknowledgement(runtime, hostEvent.operationId, hostEvent.payload);
                 }
                 else if (hostEvent.eventType === 'mmoomm.gate-transfer.arrived' && actorId) {
                     sendPendingGateHandoff(actorId);
@@ -1132,7 +1143,7 @@ export const createMmoommRoomPolicy = (context, capabilities) => {
                 const runtimeShipId = shipsByUser.get(actorId);
                 const runtime = runtimeShipId ? ships.get(runtimeShipId) : undefined;
                 if (runtime)
-                    sendControllerLeaseAppliedAcknowledgement(runtime, hostEvent.operationId);
+                    sendControllerLeaseAppliedAcknowledgement(runtime, hostEvent.operationId, hostEvent.payload);
             }
             else if (hostEvent.eventType === MMOOMM_PRODUCTION_JOB_UPDATED_EVENT_TYPE) {
                 applyProductionJobUpdatedEvent(hostEvent, actorId);
@@ -1181,6 +1192,7 @@ export const createMmoommRoomPolicy = (context, capabilities) => {
             if (!runtime)
                 return null;
             return {
+                shipId: runtime.shipId,
                 position: { ...runtime.movement.position },
                 stations: Object.entries(options.targetObjects).map(([id, position]) => ({ id, position: { ...position } }))
             };

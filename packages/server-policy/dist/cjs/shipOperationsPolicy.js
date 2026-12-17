@@ -12,6 +12,8 @@ class MmoommShipOperationsPolicyError extends Error {
 exports.MmoommShipOperationsPolicyError = MmoommShipOperationsPolicyError;
 const MAX_CATALOG_ITEMS = 500;
 const MAX_CARGO_ENTRIES = 500;
+const CARGO_QUANTITY_SCALE = 1000;
+const MAX_CARGO_QUANTITY = 1_000_000;
 const MAX_FITTING_SLOTS = 16;
 const MAX_PRESETS = 20;
 const CODE_PATTERN = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/u;
@@ -66,14 +68,39 @@ const readCatalog = (items) => {
     }
     return catalog;
 };
+const toScaledCargoQuantity = (quantity) => {
+    if (typeof quantity !== 'number' || !Number.isFinite(quantity) || quantity <= 0 || quantity > MAX_CARGO_QUANTITY) {
+        return null;
+    }
+    const match = /^(\d+)(?:\.(\d+))?(?:e([+-]?\d+))?$/iu.exec(quantity.toString());
+    if (!match)
+        return null;
+    const fraction = match[2] ?? '';
+    const exponent = Number(match[3] ?? 0);
+    const digits = BigInt(`${match[1]}${fraction}`);
+    const scaleExponent = exponent + 3 - fraction.length;
+    let scaled;
+    if (scaleExponent >= 0)
+        scaled = digits * 10n ** BigInt(scaleExponent);
+    else {
+        const divisor = 10n ** BigInt(-scaleExponent);
+        if (digits % divisor !== 0n)
+            return null;
+        scaled = digits / divisor;
+    }
+    if (scaled < 1n || scaled > BigInt(MAX_CARGO_QUANTITY * CARGO_QUANTITY_SCALE))
+        return null;
+    return Number(scaled);
+};
 const readCargo = (cargo) => {
     if (!isPlainRecord(cargo) || Object.keys(cargo).length > MAX_CARGO_ENTRIES)
         fail('INVALID_CATALOG');
     const values = new Map();
     for (const [code, quantity] of Object.entries(cargo)) {
-        if (!CODE_PATTERN.test(code) || !isSafeInteger(quantity, 1) || quantity > 1_000_000)
+        const scaledQuantity = toScaledCargoQuantity(quantity);
+        if (!CODE_PATTERN.test(code))
             fail('INVALID_CATALOG');
-        values.set(code, quantity);
+        values.set(code, scaledQuantity ?? fail('INVALID_CATALOG'));
     }
     return values;
 };
@@ -113,6 +140,12 @@ const safeAdd = (left, right) => {
         fail('INVALID_CATALOG');
     return value;
 };
+const addScaledQuantities = (left, right) => {
+    const value = BigInt(left) + BigInt(right);
+    if (value > BigInt(Number.MAX_SAFE_INTEGER))
+        fail('INVALID_CATALOG');
+    return Number(value);
+};
 const countFittedItems = (fitting, slots) => {
     if (!isPlainRecord(fitting) || Object.keys(fitting).length !== slots.size)
         fail('INVALID_SLOT');
@@ -137,7 +170,9 @@ const countFittedItems = (fitting, slots) => {
 };
 const addItems = (target, source, multiplier) => {
     for (const [itemCode, quantity] of source) {
-        const next = (target.get(itemCode) ?? 0) + quantity * multiplier;
+        const current = target.get(itemCode) ?? 0;
+        const scaledQuantity = quantity * CARGO_QUANTITY_SCALE;
+        const next = multiplier === 1 ? addScaledQuantities(current, scaledQuantity) : Number(BigInt(current) - BigInt(scaledQuantity));
         if (next < 0)
             fail('INSUFFICIENT_STOCK');
         if (next === 0)
@@ -149,7 +184,7 @@ const addItems = (target, source, multiplier) => {
 const cargoSnapshot = (cargo) => {
     const result = Object.create(null);
     for (const [itemCode, quantity] of [...cargo.entries()].sort(([left], [right]) => left.localeCompare(right)))
-        result[itemCode] = quantity;
+        result[itemCode] = quantity / CARGO_QUANTITY_SCALE;
     return result;
 };
 const fittingSnapshot = (fitting) => {
@@ -163,18 +198,22 @@ const calculateCargo = (cargo, catalog, massCapacityGrams, volumeCapacityMillili
     let volume = 0n;
     for (const [itemCode, quantity] of cargo) {
         const item = requireCatalogItem(catalog, itemCode);
-        if ((!item.isStackable && quantity > 1) || !isSafeInteger(quantity, 1))
+        if (!isSafeInteger(quantity, 1) || (!item.isStackable && (quantity > CARGO_QUANTITY_SCALE || quantity % CARGO_QUANTITY_SCALE !== 0))) {
             fail('INVALID_QUANTITY');
+        }
         mass += BigInt(item.massGrams) * BigInt(quantity);
         volume += BigInt(item.volumeMilliliters) * BigInt(quantity);
     }
     if (mass > BigInt(Number.MAX_SAFE_INTEGER) || volume > BigInt(Number.MAX_SAFE_INTEGER))
         fail('INVALID_CATALOG');
-    if (mass > BigInt(massCapacityGrams))
+    if (mass > BigInt(massCapacityGrams) * BigInt(CARGO_QUANTITY_SCALE))
         fail('CARGO_MASS_LIMIT');
-    if (volume > BigInt(volumeCapacityMilliliters))
+    if (volume > BigInt(volumeCapacityMilliliters) * BigInt(CARGO_QUANTITY_SCALE))
         fail('CARGO_VOLUME_LIMIT');
-    return { massGrams: Number(mass), volumeMilliliters: Number(volume) };
+    return {
+        massGrams: Number(mass) / CARGO_QUANTITY_SCALE,
+        volumeMilliliters: Number(volume) / CARGO_QUANTITY_SCALE
+    };
 };
 const evaluateFitting = (input) => {
     const catalog = readCatalog(input.items);
@@ -248,8 +287,9 @@ const calculateMmoommShipOperationsCargo = (input) => result(() => evaluateFitti
 exports.calculateMmoommShipOperationsCargo = calculateMmoommShipOperationsCargo;
 const transferMmoommShipInventory = (input) => result(() => {
     const catalog = readCatalog(input.items);
-    if (!CODE_PATTERN.test(input.itemCode) || !isSafeInteger(input.quantity, 1) || input.quantity > 1_000_000)
+    if (!CODE_PATTERN.test(input.itemCode) || !isSafeInteger(input.quantity, 1) || input.quantity > MAX_CARGO_QUANTITY) {
         fail('INVALID_QUANTITY');
+    }
     const item = requireCatalogItem(catalog, input.itemCode);
     if (!item.isStackable && input.quantity !== 1)
         fail('INVALID_QUANTITY');
@@ -257,16 +297,17 @@ const transferMmoommShipInventory = (input) => result(() => {
     const stationStock = readCargo(input.stationStock);
     const source = input.direction === 'to_ship' ? stationStock : shipCargo;
     const destination = input.direction === 'to_ship' ? shipCargo : stationStock;
+    const transferQuantity = input.quantity * CARGO_QUANTITY_SCALE;
     const available = source.get(input.itemCode) ?? 0;
-    if (available < input.quantity)
+    if (available < transferQuantity)
         fail('INSUFFICIENT_STOCK');
-    const remaining = available - input.quantity;
+    const remaining = Number(BigInt(available) - BigInt(transferQuantity));
     if (remaining === 0)
         source.delete(input.itemCode);
     else
         source.set(input.itemCode, remaining);
-    const nextQuantity = safeAdd(destination.get(input.itemCode) ?? 0, input.quantity);
-    if (!item.isStackable && nextQuantity > 1)
+    const nextQuantity = addScaledQuantities(destination.get(input.itemCode) ?? 0, transferQuantity);
+    if (!item.isStackable && nextQuantity > CARGO_QUANTITY_SCALE)
         fail('INVALID_QUANTITY');
     destination.set(input.itemCode, nextQuantity);
     const shipState = input.direction === 'to_ship' ? shipCargo : source;

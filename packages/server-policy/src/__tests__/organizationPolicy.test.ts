@@ -300,4 +300,32 @@ describe('MMOOMM organization policy', () => {
     expect(deposited.snapshot.storage).toHaveLength(1)
     expect(deposited.snapshot.revision).toBe(1)
   })
+
+  it('rejects a new storage entry when its identifier is already used by another resource', () => {
+    const initial = createState()
+    const first = transition(initial, {
+      type: 'storage-deposit',
+      actorUserId: ids.owner,
+      expectedRevision: initial.revision,
+      storageEntryId: ids.storageEntry,
+      itemDefinitionId: ids.itemDefinition,
+      resourceCode: 'ORE',
+      unitCode: 'Kg',
+      quantity: 1
+    })
+    if (!first.ok) throw new Error(`Initial deposit failed: ${first.code}`)
+
+    expect(
+      transition(first.snapshot, {
+        type: 'storage-deposit',
+        actorUserId: ids.owner,
+        expectedRevision: first.snapshot.revision,
+        storageEntryId: ids.storageEntry,
+        itemDefinitionId: ids.itemDefinition,
+        resourceCode: 'ALLOY',
+        unitCode: 'Kg',
+        quantity: 1
+      })
+    ).toMatchObject({ ok: false, code: 'invalid_state' })
+  })
 })

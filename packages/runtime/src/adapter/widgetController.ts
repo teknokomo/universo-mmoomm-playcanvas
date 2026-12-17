@@ -57,6 +57,7 @@ export interface MmoommWidgetController extends PlayCanvasWidgetController {
   dispose(): void
   getControlCredential(): ControlCredential | null
   setRealtimeStatus(status: PlayCanvasWidgetRealtimeStatus): void
+  clearControlLeaseAfterServerRevocation(): void
   setParticipants(summary: { total: number; remote: number }): void
   setLocalShipAssigned(assigned: boolean): void
   subscribeMmoommRuntimeEvent<TType extends MmoommRuntimeEventType>(
@@ -101,8 +102,10 @@ export const createMmoommWidgetController = (options: MmoommWidgetControllerOpti
   let missionManager: MissionManager | null = null
   let selectedVariant = options.visualLabScene?.variants?.[0]?.slug ?? options.visualLabScene?.objects[0]?.variant ?? null
 
-  const isControlSessionAvailable = (): boolean =>
-    options.canControlScene && localShipAssigned && isMmoommRealtimeMovementEnabled(realtimeStatus, options.canControlScene)
+  const isRealtimeControlChannelAvailable = (): boolean =>
+    options.canControlScene && isMmoommRealtimeMovementEnabled(realtimeStatus, options.canControlScene)
+
+  const isControlSessionAvailable = (): boolean => localShipAssigned && isRealtimeControlChannelAvailable()
 
   const isControlAvailable = (): boolean => controlLeaseManager.getControlCredential() !== null && !gateTravelManager?.isMovementBlocked()
 
@@ -254,6 +257,7 @@ export const createMmoommWidgetController = (options: MmoommWidgetControllerOpti
     start: () => startDataRefresh(),
     dispose: () => dispose(),
     getControlCredential: () => controlLeaseManager.getControlCredential(),
+    clearControlLeaseAfterServerRevocation: () => controlLeaseManager.clearAfterServerRevocation(),
     setRealtimeStatus: (status) => {
       const previousStatus = realtimeStatus
       realtimeStatus = status
@@ -450,7 +454,7 @@ export const createMmoommWidgetController = (options: MmoommWidgetControllerOpti
     canAcquireFromContext: () =>
       options.runtimeAccessMode === 'member' &&
       Boolean(options.applicationId && options.widgetId && options.hostCapabilities.data) &&
-      isControlSessionAvailable(),
+      isRealtimeControlChannelAvailable(),
     isControlSessionAvailable,
     isDisposed: () => disposed,
     createUuidV7: () => options.hostCapabilities.createUuidV7(),

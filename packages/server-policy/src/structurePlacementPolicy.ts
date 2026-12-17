@@ -151,6 +151,7 @@ export type MmoommStructurePlacementHostCommand = Readonly<{
   type: 'compare_and_set_structure_placement_state'
   expectedRevision: number
   nextState: MmoommStructurePlacementState
+  inventoryDebits: readonly Readonly<{ itemCode: string; quantity: number }>[]
 }>
 
 const failure = (code: MmoommStructurePlacementFailureCode) => Object.freeze({ ok: false as const, code })
@@ -415,7 +416,8 @@ export const transitionMmoommStructurePlacement = (
   const hostCommand = Object.freeze({
     type: 'compare_and_set_structure_placement_state' as const,
     expectedRevision: state.revision,
-    nextState
+    nextState,
+    inventoryDebits: Object.freeze(blueprint.costs.map((cost) => Object.freeze({ ...cost })))
   })
   return Object.freeze({
     ok: true,

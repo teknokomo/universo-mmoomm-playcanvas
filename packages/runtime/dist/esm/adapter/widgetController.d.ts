@@ -29,6 +29,7 @@ export interface MmoommWidgetController extends PlayCanvasWidgetController {
     dispose(): void;
     getControlCredential(): ControlCredential | null;
     setRealtimeStatus(status: PlayCanvasWidgetRealtimeStatus): void;
+    clearControlLeaseAfterServerRevocation(): void;
     setParticipants(summary: {
         total: number;
         remote: number;

@@ -40,7 +40,8 @@ export const createMmoommWidgetController = (options) => {
     let productionManager = null;
     let missionManager = null;
     let selectedVariant = options.visualLabScene?.variants?.[0]?.slug ?? options.visualLabScene?.objects[0]?.variant ?? null;
-    const isControlSessionAvailable = () => options.canControlScene && localShipAssigned && isMmoommRealtimeMovementEnabled(realtimeStatus, options.canControlScene);
+    const isRealtimeControlChannelAvailable = () => options.canControlScene && isMmoommRealtimeMovementEnabled(realtimeStatus, options.canControlScene);
+    const isControlSessionAvailable = () => localShipAssigned && isRealtimeControlChannelAvailable();
     const isControlAvailable = () => controlLeaseManager.getControlCredential() !== null && !gateTravelManager?.isMovementBlocked();
     const canOpenGateTravel = () => options.runtimeAccessMode === 'member' &&
         !isVisualShowcase &&
@@ -176,6 +177,7 @@ export const createMmoommWidgetController = (options) => {
         start: () => startDataRefresh(),
         dispose: () => dispose(),
         getControlCredential: () => controlLeaseManager.getControlCredential(),
+        clearControlLeaseAfterServerRevocation: () => controlLeaseManager.clearAfterServerRevocation(),
         setRealtimeStatus: (status) => {
             const previousStatus = realtimeStatus;
             realtimeStatus = status;
@@ -383,7 +385,7 @@ export const createMmoommWidgetController = (options) => {
         ...(options.widgetId === undefined ? {} : { widgetId: options.widgetId }),
         canAcquireFromContext: () => options.runtimeAccessMode === 'member' &&
             Boolean(options.applicationId && options.widgetId && options.hostCapabilities.data) &&
-            isControlSessionAvailable(),
+            isRealtimeControlChannelAvailable(),
         isControlSessionAvailable,
         isDisposed: () => disposed,
         createUuidV7: () => options.hostCapabilities.createUuidV7(),

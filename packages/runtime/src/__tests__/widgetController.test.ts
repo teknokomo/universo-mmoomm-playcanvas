@@ -10,6 +10,8 @@ const leaseShipId = '00000000-0000-7000-8000-000000000003'
 const leaseControllerId = '00000000-0000-7000-8000-000000000004'
 const leaseOperationId = '00000000-0000-7000-8000-000000000005'
 const leaseCancellationOperationId = '00000000-0000-7000-8000-000000000007'
+const missionListOperationId = '00000000-0000-7000-8000-000000000020'
+const economyBuyOperationId = '00000000-0000-7000-8000-000000000021'
 
 const createUuidV7Sequence = (initial: readonly string[] = []) => {
   const ids = [...initial]
@@ -141,7 +143,7 @@ describe('MMOOMM product widget controller', () => {
     }
   })
 
-  it('acquires control explicitly only after realtime and local ship assignment are ready', async () => {
+  it('bootstraps control after realtime connects and unlocks movement only after local ship assignment', async () => {
     const createUuidV7 = createUuidV7Sequence([leaseControllerId, leaseOperationId])
     const request = vi.fn(async (input: PlayCanvasWidgetApiRequest) => {
       const body = input.body as { operationId: string; commandName: string }
@@ -156,16 +158,18 @@ describe('MMOOMM product widget controller', () => {
       expect(request).not.toHaveBeenCalled()
 
       controller.setRealtimeStatus('connected')
-      expect(takeControl()?.disabled).toBe(true)
-      controller.setLocalShipAssigned(true)
       expect(takeControl()?.disabled).toBe(false)
       expect(controller.getControlCredential()).toBeNull()
 
       controller.dispatch({ type: 'activate', actionId: 'acquire-control' })
-      await vi.waitFor(() => expect(controller.getControlCredential()).toEqual({ controllerId: leaseControllerId, fencingToken: 1 }))
+      await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(1))
       await vi.waitFor(() =>
         expect(controller.getSnapshot().actions.find((action) => action.id === 'release-control')?.disabled).toBe(false)
       )
+      expect(controller.getControlCredential()).toBeNull()
+
+      controller.setLocalShipAssigned(true)
+      await vi.waitFor(() => expect(controller.getControlCredential()).toEqual({ controllerId: leaseControllerId, fencingToken: 1 }))
 
       expect(request).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -196,6 +200,100 @@ describe('MMOOMM product widget controller', () => {
       await vi.waitFor(() => expect(controller.getSnapshot().actions.find((action) => action.id === 'release-control')).toBeUndefined())
     } finally {
       controller.dispose()
+    }
+  })
+
+  it('clears a server-revoked lease without sending a stale release command', async () => {
+    const createUuidV7 = createUuidV7Sequence([leaseControllerId, leaseOperationId])
+    const request = vi.fn(async (input: PlayCanvasWidgetApiRequest) => {
+      const body = input.body as { operationId: string; commandName: string }
+      return controlCommandResponse(body)
+    })
+    const { controller } = createController(request, undefined, { canControlScene: true, createUuidV7 })
+
+    try {
+      controller.setRealtimeStatus('connected')
+      controller.setLocalShipAssigned(true)
+      controller.dispatch({ type: 'activate', actionId: 'acquire-control' })
+      await vi.waitFor(() => expect(controller.getControlCredential()).toEqual({ controllerId: leaseControllerId, fencingToken: 1 }))
+
+      controller.clearControlLeaseAfterServerRevocation()
+      controller.setLocalShipAssigned(false)
+
+      expect(controller.getControlCredential()).toBeNull()
+      expect(request).toHaveBeenCalledTimes(1)
+      expect(controller.getSnapshot().hud.items.find((item) => item.id === 'control-lease')?.message).toMatchObject({
+        localized: {
+          en: 'Waiting for your ship…',
+          ru: 'Ожидаем ваш корабль…'
+        }
+      })
+
+      controller.setLocalShipAssigned(true)
+      expect(controller.getSnapshot().actions.find((action) => action.id === 'acquire-control')?.disabled).toBe(false)
+    } finally {
+      controller.dispose()
+    }
+  })
+
+  it('starts a new acquire immediately after server revocation even when the previous renew is still pending', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-12-05T12:00:00.000Z'))
+    const secondLeaseControllerId = '00000000-0000-7000-8000-000000000008'
+    const renewOperationId = '00000000-0000-7000-8000-000000000009'
+    const secondLeaseOperationId = '00000000-0000-7000-8000-000000000010'
+    const createUuidV7 = createUuidV7Sequence([
+      leaseControllerId,
+      leaseOperationId,
+      renewOperationId,
+      secondLeaseControllerId,
+      secondLeaseOperationId
+    ])
+    let resolveRenew: ((value: unknown) => void) | null = null
+    const request = vi.fn((input: PlayCanvasWidgetApiRequest) => {
+      const body = input.body as { operationId: string; commandName: string; payload?: { controllerId?: string } }
+      if (body.commandName === 'mmoomm.control.renew') {
+        return new Promise<unknown>((resolve) => {
+          resolveRenew = resolve
+        })
+      }
+      return Promise.resolve(
+        controlCommandResponse(body, {
+          controllerId: body.payload?.controllerId ?? leaseControllerId
+        })
+      )
+    })
+    const { controller } = createController(request, undefined, { canControlScene: true, createUuidV7 })
+
+    try {
+      controller.setRealtimeStatus('connected')
+      controller.setLocalShipAssigned(true)
+      controller.dispatch({ type: 'activate', actionId: 'acquire-control' })
+      await vi.waitFor(() => expect(controller.getControlCredential()).toEqual({ controllerId: leaseControllerId, fencingToken: 1 }))
+
+      await vi.advanceTimersByTimeAsync(10_000)
+      await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(2))
+      expect((request.mock.calls[1]?.[0].body as { commandName: string }).commandName).toBe('mmoomm.control.renew')
+
+      controller.clearControlLeaseAfterServerRevocation()
+      controller.setLocalShipAssigned(false)
+      controller.setLocalShipAssigned(true)
+      controller.dispatch({ type: 'activate', actionId: 'acquire-control' })
+
+      await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(3))
+      expect(request.mock.calls[2]?.[0]).toMatchObject({
+        body: {
+          operationId: secondLeaseOperationId,
+          commandName: 'mmoomm.control.acquire',
+          payload: { controllerId: secondLeaseControllerId }
+        }
+      })
+
+      resolveRenew?.(controlCommandResponse({ operationId: renewOperationId, commandName: 'mmoomm.control.renew' }))
+      await vi.waitFor(() => expect(controller.getControlCredential()).toEqual({ controllerId: secondLeaseControllerId, fencingToken: 1 }))
+    } finally {
+      controller.dispose()
+      vi.useRealTimers()
     }
   })
 
@@ -416,7 +514,7 @@ describe('MMOOMM product widget controller', () => {
     })
     const { controller } = createController(request, undefined, {
       canControlScene: true,
-      createUuidV7: createUuidV7Sequence([leaseControllerId, leaseOperationId])
+      createUuidV7: createUuidV7Sequence([missionListOperationId, leaseControllerId, leaseOperationId])
     })
 
     try {
@@ -429,7 +527,11 @@ describe('MMOOMM product widget controller', () => {
       documentStub.visibilityState = 'hidden'
       visibilityListener?.()
       await vi.waitFor(() => {
-        const commands = request.mock.calls.filter(([input]) => input.path === '/mmoomm/commands')
+        const commands = request.mock.calls.filter(([input]) => {
+          if (input.path !== '/mmoomm/commands') return false
+          const commandName = (input.body as { commandName?: unknown } | undefined)?.commandName
+          return typeof commandName === 'string' && commandName.startsWith('mmoomm.control.')
+        })
         expect(commands).toHaveLength(2)
         expect((commands[1]?.[0].body as { commandName: string }).commandName).toBe('mmoomm.control.revoke')
       })
@@ -496,13 +598,13 @@ describe('MMOOMM product widget controller', () => {
 
     try {
       controller.start()
-      await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(2))
+      const miningCalls = () => request.mock.calls.filter(([input]) => input.path === '/economy/mining/state')
+      await vi.waitFor(() => expect(miningCalls()).toHaveLength(1))
       onVisibilityChange?.()
-      await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(4))
+      await vi.waitFor(() => expect(miningCalls()).toHaveLength(2))
 
-      const miningCalls = request.mock.calls.filter(([input]) => input.path === '/economy/mining/state')
-      expect(miningCalls).toHaveLength(2)
-      expect(miningCalls[0]?.[1]?.aborted).toBe(true)
+      const resolvedMiningCalls = miningCalls()
+      expect(resolvedMiningCalls[0]?.[1]?.aborted).toBe(true)
 
       responses[1]!.resolve(state)
       await vi.waitFor(() => expect(updateFromState).toHaveBeenCalledTimes(1))
@@ -600,7 +702,9 @@ describe('MMOOMM product widget controller', () => {
       }
       return {}
     })
-    const { controller, createUuidV7, invalidateQueryFamily } = createController(request)
+    const { controller, createUuidV7, invalidateQueryFamily } = createController(request, undefined, {
+      createUuidV7: createUuidV7Sequence([missionListOperationId, economyBuyOperationId])
+    })
     controller.start()
     controller.dispatch({ type: 'activate', actionId: 'open-economy' })
 
@@ -666,11 +770,11 @@ describe('MMOOMM product widget controller', () => {
           path: '/economy/buy',
           query: { workspaceId: 'workspace-1' },
           body: { nomenclatureCode: 'FUEL', quantity: 2 },
-          idempotencyKey
+          idempotencyKey: economyBuyOperationId
         }),
         expect.any(AbortSignal)
       )
-      expect(createUuidV7).toHaveBeenCalledTimes(1)
+      expect(createUuidV7).toHaveBeenCalledTimes(2)
       expect(invalidateQueryFamily).toHaveBeenCalledWith(['economy-summary'])
       expect(
         controller.getSnapshot().dialogs[0]?.sections.find((section) => section.id === 'wallet')?.rows?.[0]?.value.defaultValue
@@ -747,7 +851,7 @@ describe('MMOOMM product widget controller', () => {
       }
       const { controller } = createController(request, mining, {
         canControlScene: true,
-        createUuidV7: createUuidV7Sequence([leaseControllerId, leaseOperationId])
+        createUuidV7: createUuidV7Sequence([missionListOperationId, leaseControllerId, leaseOperationId])
       })
       controller.start()
       controller.setRealtimeStatus('connected')
@@ -981,7 +1085,12 @@ describe('MMOOMM product widget controller', () => {
       return {}
     })
     const { controller } = createController(request, undefined, {
-      createUuidV7: createUuidV7Sequence([productionIds.operationId, productionIds.reserveOperationId, productionIds.jobId])
+      createUuidV7: createUuidV7Sequence([
+        missionListOperationId,
+        productionIds.operationId,
+        productionIds.reserveOperationId,
+        productionIds.jobId
+      ])
     })
     controller.start()
 
@@ -997,7 +1106,11 @@ describe('MMOOMM product widget controller', () => {
       controller.dispatch({ type: 'activate', actionId: 'production-initialize' })
       await vi.waitFor(() => expect(controller.getSnapshot().panels.some((panel) => panel.id === 'production-recipes')).toBe(true))
 
-      const initializeCalls = request.mock.calls.filter(([input]) => input.path === '/mmoomm/commands')
+      const initializeCalls = request.mock.calls.filter(
+        ([input]) =>
+          input.path === '/mmoomm/commands' &&
+          (input.body as { commandName?: unknown } | undefined)?.commandName === 'mmoomm.production.initialize'
+      )
       expect(initializeCalls).toHaveLength(2)
       expect(initializeCalls[0]?.[0]).toMatchObject({
         method: 'POST',

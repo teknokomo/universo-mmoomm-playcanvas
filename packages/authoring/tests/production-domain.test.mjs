@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
+import { runInNewContext } from 'node:vm'
 
 const source = await readFile(new URL('../src/generator/data.ts', import.meta.url), 'utf8')
 const domainSource = await readFile(new URL('../src/generator/domainData.ts', import.meta.url), 'utf8')
@@ -744,4 +745,56 @@ test('Mine validates server-stamped price fields before entering its inventory p
   assert.ok(prelude.includes("operation.TotalPrice === undefined || operation.TotalPrice === null || operation.TotalPrice === ''"))
   assert.ok(prelude.includes("operation.UnitPrice === undefined || operation.UnitPrice === null || operation.UnitPrice === ''"))
   assert.ok(prelude.includes("operation.Quantity === undefined || operation.Quantity === null || operation.Quantity === ''"))
+})
+
+test('economy posting validates exact server-stamped market amounts and explicit operation kinds', () => {
+  const helpersStart = economyPostingModule.indexOf('const CURRENCY_CODE =')
+  const helpersEnd = economyPostingModule.indexOf('\n\nconst readText', helpersStart)
+  assert.ok(helpersStart >= 0 && helpersEnd > helpersStart)
+
+  const context = {}
+  runInNewContext(
+    `${economyPostingModule.slice(
+      helpersStart,
+      helpersEnd
+    )}; globalThis.economyPostingHelpers = { parseServerStampedAmount, resolveMarketOperationKind }`,
+    context
+  )
+  const { parseServerStampedAmount, resolveMarketOperationKind } = context.economyPostingHelpers
+  const amount = (value, fieldName) => parseServerStampedAmount(value, fieldName)
+
+  assert.equal(
+    resolveMarketOperationKind('Sell', 'ORE', amount('0.7', 'Quantity'), amount('0.1', 'UnitPrice'), amount('0.070', 'TotalPrice')),
+    'sell'
+  )
+  assert.equal(
+    resolveMarketOperationKind('Buy', 'FUEL', amount('0.5', 'Quantity'), amount('0.001', 'UnitPrice'), amount('0.001', 'TotalPrice')),
+    'buy'
+  )
+  assert.equal(
+    resolveMarketOperationKind('StarterGrant', 'ORE', amount('5', 'Quantity'), amount('0', 'UnitPrice'), amount('500', 'TotalPrice')),
+    'starterGrant'
+  )
+
+  assert.throws(() => amount('1e-9999', 'UnitPrice'), /invalid server-stamped UnitPrice/u)
+  assert.throws(
+    () => resolveMarketOperationKind('Buy', 'FUEL', amount('2', 'Quantity'), amount('5', 'UnitPrice'), amount('1', 'TotalPrice')),
+    /TotalPrice does not match/u
+  )
+  assert.throws(
+    () => resolveMarketOperationKind('Buy', 'FUEL', amount('2', 'Quantity'), amount('5', 'UnitPrice'), amount('10.0001', 'TotalPrice')),
+    /exceeds its canonical scale/u
+  )
+  assert.throws(
+    () => resolveMarketOperationKind('Buy', 'FUEL', amount('2', 'Quantity'), amount('0', 'UnitPrice'), amount('10', 'TotalPrice')),
+    /invalid server-stamped market amounts/u
+  )
+  assert.throws(
+    () => resolveMarketOperationKind('Sell', 'FUEL', amount('2', 'Quantity'), amount('5', 'UnitPrice'), amount('10', 'TotalPrice')),
+    /does not match its server-stamped nomenclature/u
+  )
+  assert.throws(
+    () => resolveMarketOperationKind(null, 'FUEL', amount('2', 'Quantity'), amount('5', 'UnitPrice'), amount('10', 'TotalPrice')),
+    /unsupported server-stamped OperationKind/u
+  )
 })

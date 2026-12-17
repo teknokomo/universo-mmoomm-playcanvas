@@ -374,7 +374,8 @@ const transitionMmoommStructurePlacement = (input) => {
     const hostCommand = Object.freeze({
         type: 'compare_and_set_structure_placement_state',
         expectedRevision: state.revision,
-        nextState
+        nextState,
+        inventoryDebits: Object.freeze(blueprint.costs.map((cost) => Object.freeze({ ...cost })))
     });
     return Object.freeze({
         ok: true,

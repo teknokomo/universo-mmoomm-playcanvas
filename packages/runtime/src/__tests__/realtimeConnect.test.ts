@@ -266,7 +266,11 @@ describe('connectMmoommRealtime', () => {
     const source = createRoom()
     const destination = createRoom()
     joinOrCreateMock.mockResolvedValueOnce(source.room).mockResolvedValueOnce(destination.room)
-    const { options, statuses } = createOptions()
+    const handoffOrder: string[] = []
+    const { options, statuses } = createOptions({
+      onGateTransferHandoff: () => handoffOrder.push('server-revoked-lease-cleared'),
+      onLocalShipAssigned: (assigned) => handoffOrder.push(assigned ? 'ship-assigned' : 'ship-unassigned')
+    })
     options.intentSeqRef.current = 28
     const connection = connectMmoommRealtime(options)
     await connection.ready
@@ -290,6 +294,7 @@ describe('connectMmoommRealtime', () => {
     expect(source.room.send).toHaveBeenCalledWith('gate_transfer_handoff_ack', {
       transferId: '019ccefc-2f7b-7b36-82f4-85cdb1320010'
     })
+    expect(handoffOrder.slice(-2)).toEqual(['server-revoked-lease-cleared', 'ship-unassigned'])
     expect(source.room.leave).toHaveBeenCalledWith(true)
     expect(destination.room.send).toHaveBeenCalledWith('identify_local_ship', {})
     expect(options.intentSeqRef.current).toBe(0)
