@@ -1,5 +1,6 @@
 export * from './geometry.js';
 export * from './miningPolicy.js';
+export * from './orderBookPolicy.js';
 export * from './tradePolicy.js';
 export * from './types.js';
 import { evaluateMmoommMiningFire, roundMmoommMiningMass, validateMiningPolicyConfig } from './miningPolicy.js';

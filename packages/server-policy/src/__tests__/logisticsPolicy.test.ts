@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import {
   MAX_MMOOMM_LOGISTICS_OPERATIONS,
   MAX_MMOOMM_LOGISTICS_RESERVATION_MS,
+  MAX_MMOOMM_LOGISTICS_TRANSIT_DURATION_MS,
+  MIN_MMOOMM_LOGISTICS_TRANSIT_DURATION_MS,
   createMmoommLogisticsState,
   mmoommLogisticsStateSchema,
   transitionMmoommLogisticsShipment,
@@ -138,14 +140,23 @@ describe('MMOOMM logistics policy', () => {
     const shipmentId = uuidV7(30)
     const reserved = successful(transitionMmoommLogisticsShipment(initial, reserveCommand(initial, shipmentId, uuidV7(40))))
     const dispatchCommand = shipmentCommand(reserved.state, 'dispatch', shipmentId, uuidV7(41), 101)
-    const dispatched = successful(transitionMmoommLogisticsShipment(reserved.state, dispatchCommand))
+    const policyConfiguration = { transitDurationMs: 5_000 }
+    const dispatched = successful(transitionMmoommLogisticsShipment(reserved.state, dispatchCommand, policyConfiguration))
 
-    expect(dispatched.shipment.status).toBe('in_transit')
+    expect(dispatched.shipment).toMatchObject({ status: 'in_transit', dispatchedAtMs: 101, deliveryAvailableAtMs: 5_101 })
     expect(dispatched.hostCommands.map((intent) => intent.type)).toEqual(['dispatch_logistics_shipment', 'compare_and_set_logistics_state'])
 
-    const deliveryCommand = shipmentCommand(dispatched.state, 'deliver', shipmentId, uuidV7(42), 102)
-    const delivered = successful(transitionMmoommLogisticsShipment(dispatched.state, deliveryCommand))
-    expect(delivered.shipment).toMatchObject({ status: 'delivered', deliveredAtMs: 102 })
+    const earlyDeliveryCommand = shipmentCommand(dispatched.state, 'deliver', shipmentId, uuidV7(42), 5_100)
+    expect(transitionMmoommLogisticsShipment(dispatched.state, earlyDeliveryCommand, policyConfiguration)).toMatchObject({
+      ok: false,
+      code: 'TRANSIT_NOT_COMPLETE',
+      hostCommands: []
+    })
+    expect(dispatched.state.revision).toBe(2)
+
+    const deliveryCommand = shipmentCommand(dispatched.state, 'deliver', shipmentId, uuidV7(43), 5_101)
+    const delivered = successful(transitionMmoommLogisticsShipment(dispatched.state, deliveryCommand, policyConfiguration))
+    expect(delivered.shipment).toMatchObject({ status: 'delivered', deliveredAtMs: 5_101, deliveryAvailableAtMs: 5_101 })
     expect(delivered.state.inventory).toEqual([
       { itemId: 'alloy', unitId: 'kg', quantity: 5 },
       { itemId: 'ore', unitId: 'kg', quantity: 17 }
@@ -154,21 +165,97 @@ describe('MMOOMM logistics policy', () => {
       type: 'deliver_logistics_shipment',
       operationId: deliveryCommand.operationId,
       shipmentId,
-      occurredAtMs: 102,
+      occurredAtMs: 5_101,
       sourceLocationId,
       destinationLocationId,
       cargo: [{ itemId: 'ore', unitId: 'kg', quantity: 3, capacityUnitsPerUnit: 2 }]
     })
 
-    expect(transitionMmoommLogisticsShipment(delivered.state, deliveryCommand)).toMatchObject({
+    expect(transitionMmoommLogisticsShipment(delivered.state, deliveryCommand, policyConfiguration)).toMatchObject({
       ok: true,
       changed: false,
       replayed: true,
       hostCommands: []
     })
     expect(
-      transitionMmoommLogisticsShipment(delivered.state, shipmentCommand(delivered.state, 'deliver', shipmentId, uuidV7(43), 103))
+      transitionMmoommLogisticsShipment(
+        delivered.state,
+        shipmentCommand(delivered.state, 'deliver', shipmentId, uuidV7(44), 5_102),
+        policyConfiguration
+      )
     ).toMatchObject({ ok: false, code: 'INVALID_TRANSITION', hostCommands: [] })
+    expect(transitionMmoommLogisticsShipment(delivered.state, { ...deliveryCommand, nowMs: 5_102 }, policyConfiguration)).toMatchObject({
+      ok: false,
+      code: 'OPERATION_ID_CONFLICT',
+      hostCommands: []
+    })
+
+    const legacyTransitState = mmoommLogisticsStateSchema.parse({
+      ...dispatched.state,
+      shipments: dispatched.state.shipments.map((shipment) => ({ ...shipment, deliveryAvailableAtMs: undefined }))
+    })
+    expect(
+      transitionMmoommLogisticsShipment(
+        legacyTransitState,
+        shipmentCommand(legacyTransitState, 'deliver', shipmentId, uuidV7(45), 5_100),
+        policyConfiguration
+      )
+    ).toMatchObject({ ok: false, code: 'TRANSIT_NOT_COMPLETE', hostCommands: [] })
+    const legacyDelivered = successful(
+      transitionMmoommLogisticsShipment(
+        legacyTransitState,
+        shipmentCommand(legacyTransitState, 'deliver', shipmentId, uuidV7(46), 5_101),
+        policyConfiguration
+      )
+    )
+    expect(legacyDelivered.shipment).toMatchObject({
+      status: 'delivered',
+      dispatchedAtMs: 101,
+      deliveryAvailableAtMs: 5_101,
+      deliveredAtMs: 5_101
+    })
+  })
+
+  it('rejects invalid server transit policy configuration', () => {
+    const initial = makeState()
+    const reserved = successful(transitionMmoommLogisticsShipment(initial, reserveCommand(initial, uuidV7(32), uuidV7(42))))
+    const dispatchCommand = shipmentCommand(reserved.state, 'dispatch', reserved.shipment.shipmentId, uuidV7(43), 101)
+
+    expect(
+      transitionMmoommLogisticsShipment(reserved.state, dispatchCommand, {
+        transitDurationMs: MIN_MMOOMM_LOGISTICS_TRANSIT_DURATION_MS - 1
+      })
+    ).toMatchObject({ ok: false, code: 'INVALID_POLICY_CONFIGURATION', hostCommands: [] })
+    expect(
+      transitionMmoommLogisticsShipment(reserved.state, dispatchCommand, {
+        transitDurationMs: MAX_MMOOMM_LOGISTICS_TRANSIT_DURATION_MS + 1
+      })
+    ).toMatchObject({ ok: false, code: 'INVALID_POLICY_CONFIGURATION', hostCommands: [] })
+  })
+
+  it('rejects persisted delivery deadlines outside the transit policy bounds', () => {
+    const initial = makeState()
+    const reserved = successful(transitionMmoommLogisticsShipment(initial, reserveCommand(initial, uuidV7(33), uuidV7(44))))
+    const dispatched = successful(
+      transitionMmoommLogisticsShipment(
+        reserved.state,
+        shipmentCommand(reserved.state, 'dispatch', reserved.shipment.shipmentId, uuidV7(45), 101),
+        { transitDurationMs: 5_000 }
+      )
+    )
+    const dispatchedAtMs = dispatched.shipment.dispatchedAtMs
+    if (dispatchedAtMs === undefined) throw new Error('Expected dispatch timestamp')
+
+    for (const deliveryDurationMs of [MIN_MMOOMM_LOGISTICS_TRANSIT_DURATION_MS - 1, MAX_MMOOMM_LOGISTICS_TRANSIT_DURATION_MS + 1]) {
+      const parsedState = mmoommLogisticsStateSchema.safeParse({
+        ...dispatched.state,
+        shipments: dispatched.state.shipments.map((shipment) => ({
+          ...shipment,
+          deliveryAvailableAtMs: dispatchedAtMs + deliveryDurationMs
+        }))
+      })
+      expect(parsedState.success).toBe(false)
+    }
   })
 
   it('cancels reservations exactly once and emits a host cancellation intent for dispatched cargo', () => {
@@ -208,6 +295,12 @@ describe('MMOOMM logistics policy', () => {
       'cancel_logistics_shipment',
       'compare_and_set_logistics_state'
     ])
+    expect(transitionMmoommLogisticsShipment(transitCancelled.state, transitCancelCommand)).toMatchObject({
+      ok: true,
+      changed: false,
+      replayed: true,
+      hostCommands: []
+    })
     expect(
       transitionMmoommLogisticsShipment(
         transitCancelled.state,
@@ -243,6 +336,14 @@ describe('MMOOMM logistics policy', () => {
         shipmentCommand(reserved.state, 'dispatch', command.shipmentId, uuidV7(83), expiryTime)
       )
     ).toMatchObject({ ok: false, code: 'RESERVATION_EXPIRED', hostCommands: [] })
+    const expiredReservationCancelled = successful(
+      transitionMmoommLogisticsShipment(
+        reserved.state,
+        shipmentCommand(reserved.state, 'cancel', command.shipmentId, uuidV7(85), expiryTime)
+      )
+    )
+    expect(expiredReservationCancelled.shipment.status).toBe('cancelled')
+    expect(expiredReservationCancelled.state.inventory).toEqual(initial.inventory)
     expect(
       transitionMmoommLogisticsShipment(reserved.state, {
         ...shipmentCommand(reserved.state, 'dispatch', command.shipmentId, uuidV7(84), 101),

@@ -41,6 +41,10 @@ import { mmoommShipOperationsPolicy } from '../../packages/server-policy/dist/es
 import { createMmoommRoomPolicy, resolveRoomIdentityConfiguration } from '../../packages/server-policy/dist/esm/roomPolicy.js'
 import { createMmoommEconomyPolicy } from '../../packages/server-policy/dist/esm/economy/index.js'
 import {
+  createEmptyMmoommOrderBookState,
+  transitionMmoommOrderBook
+} from '../../packages/server-policy/dist/esm/economy/orderBookPolicy.js'
+import {
   calculateMmoommPilotSkillEffects,
   createMmoommPilotSkillsState,
   transitionMmoommPilotSkills
@@ -123,6 +127,8 @@ export function createProductRuntimeAdapter() {
         parseMmoommOnboardingState: (input) => mmoommOnboardingStateSchema.safeParse(input),
         createMmoommOrganizationState,
         transitionMmoommOrganizationState,
+        createEmptyMmoommOrderBookState,
+        transitionMmoommOrderBook,
         createRemoteFactoryState,
         advanceRemoteFactory,
         applyRemoteFactoryOperation,

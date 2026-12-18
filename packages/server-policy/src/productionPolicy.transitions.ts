@@ -5,6 +5,7 @@ import {
   MAX_PRODUCTION_OPERATIONS,
   MAX_PRODUCTION_JOB_DURATION_MS,
   MAX_PRODUCTION_RESERVATION_WINDOW_MS,
+  MMOOMM_PRODUCTION_ASSUMPTIONS_VERSION,
   type MmoommProductionCommand,
   type MmoommProductionFailureCode,
   type MmoommProductionHostCommand,
@@ -74,6 +75,7 @@ const commandFingerprint = (
     ...(command.type === 'reserve'
       ? {
           plan,
+          assumptionsVersion: MMOOMM_PRODUCTION_ASSUMPTIONS_VERSION,
           ...(pilotSkillEffects ? { productionSpeedBonusBps: pilotSkillEffects.productionSpeedBonusBps } : {})
         }
       : {})
@@ -156,6 +158,7 @@ const reserveJob = (
     facilityId: current.facilityId,
     worldId: current.worldId,
     status: 'reserved',
+    assumptionsVersion: MMOOMM_PRODUCTION_ASSUMPTIONS_VERSION,
     plan: plan.plan,
     recipes: current.recipes.filter((recipe) => plan.plan.steps.some((step) => step.recipeId === recipe.recipeId)),
     requiredInputs: plan.requiredInputs,

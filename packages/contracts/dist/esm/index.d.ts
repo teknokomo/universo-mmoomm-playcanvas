@@ -1,5 +1,6 @@
 export * from './authoring/index.d.ts';
 export * from './economy/economyRuntime.d.ts';
+export * from './economy/orderBook.d.ts';
 export * from './gateTravel.d.ts';
 export * from './navigation.d.ts';
 export * from './exploration.d.ts';

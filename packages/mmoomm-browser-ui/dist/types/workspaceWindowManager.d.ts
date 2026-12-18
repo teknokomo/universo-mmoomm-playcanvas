@@ -44,6 +44,10 @@ declare const WINDOW_DEFINITIONS: readonly [{
     readonly title: "windowLogistics";
     readonly icon: "logistics";
 }, {
+    readonly key: "market";
+    readonly title: "windowMarket";
+    readonly icon: "market";
+}, {
     readonly key: "organization";
     readonly title: "windowOrganization";
     readonly icon: "organization";

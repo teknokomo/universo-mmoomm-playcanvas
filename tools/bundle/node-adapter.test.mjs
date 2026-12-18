@@ -88,6 +88,7 @@ test('packed CJS and ESM adapters expose immutable pure gate and controller comm
     'authorizeMmoommControllerWrite',
     'calculateMmoommPilotSkillEffects',
     'calculateMmoommShipOperationsCargo',
+    'createEmptyMmoommOrderBookState',
     'createMmoommControllerLeaseState',
     'createMmoommGateTransferState',
     'createMmoommLogisticsState',
@@ -111,6 +112,7 @@ test('packed CJS and ESM adapters expose immutable pure gate and controller comm
     'transitionMmoommLogisticsShipment',
     'transitionMmoommMissionProgression',
     'transitionMmoommOnboarding',
+    'transitionMmoommOrderBook',
     'transitionMmoommOrganizationState',
     'transitionMmoommPilotSkills',
     'transitionMmoommProductionJob',
@@ -134,6 +136,28 @@ test('packed CJS and ESM adapters expose immutable pure gate and controller comm
     for (const functionName of expectedPolicyFunctions) {
       assert.equal(typeof commandPolicy[functionName], 'function', `${functionName} must be exposed`)
     }
+
+    const emptyOrderBook = commandPolicy.createEmptyMmoommOrderBookState('market:adapter-test')
+    const orderBookTransition = commandPolicy.transitionMmoommOrderBook({
+      state: emptyOrderBook,
+      command: {
+        type: 'place',
+        operationId: '019f47f2-5c42-7c9a-8f11-000000000201',
+        side: 'buy',
+        itemCode: 'ORE',
+        quantity: 1,
+        limitPriceUnits: 1
+      },
+      trusted: {
+        bookScopeKey: 'market:adapter-test',
+        accountScope: { kind: 'player', key: 'opaque-player-scope' },
+        nowMs: 100,
+        newOrderId: '019f47f2-5c42-7c9a-8f11-000000000202',
+        availableMoneyUnits: 1
+      }
+    })
+    assert.equal(orderBookTransition.ok, true)
+    assert.equal(orderBookTransition.result.type, 'place')
 
     const organization = commandPolicy.createMmoommOrganizationState({
       organizationId: '019f47f2-5c42-7c9a-8f11-000000000101',

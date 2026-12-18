@@ -93,6 +93,35 @@ const mountPanel = (locale: 'en' | 'ru' = 'en', role: MmoommOrganizationRole = '
       case 'mmoomm.organization.snapshot':
         result = { organization: makeOrganization(role, command.payload.organizationId) }
         break
+      case 'mmoomm.organization.treasury.snapshot':
+        result = {
+          organizationId: command.payload.organizationId,
+          currencyCode: 'ISK',
+          balanceMinorUnits: '5000',
+          canDeposit: true,
+          canWithdraw: role === 'owner' || role === 'manager'
+        }
+        break
+      case 'mmoomm.organization.treasury.deposit':
+      case 'mmoomm.organization.treasury.withdraw':
+        result = {
+          organizationId: command.payload.organizationId,
+          currencyCode: 'ISK',
+          movement: command.commandName.endsWith('.deposit') ? 'deposit' : 'withdrawal',
+          amountMinorUnits: String(command.payload.amountMinorUnits),
+          balanceMinorUnits: '6234',
+          playerWalletBalanceMinorUnits: '1000',
+          operationId: command.operationId
+        }
+        break
+      case 'mmoomm.organization.market-inventory.deposit':
+        result = {
+          organizationId: command.payload.organizationId,
+          resourceCode: command.payload.resourceCode,
+          quantity: command.payload.quantity,
+          organizationRevision: 5
+        }
+        break
       case 'mmoomm.organization.directory.search':
         result = {
           users: [
@@ -327,6 +356,60 @@ describe('MMOOMM organization panel', () => {
     expect(commandOf(panel.commands, 'mmoomm.organization.storage.withdraw')).toMatchObject({
       payload: { organizationId, expectedRevision: 4, resourceCode: 'IRON_ORE', quantity: 1 }
     })
+  })
+
+  it('moves exact currency amounts through the treasury and permits market inventory transfers only to managers', async () => {
+    const ownerPanel = mountPanel('en', 'owner')
+    await waitForReady(ownerPanel.container)
+    expect(ownerPanel.container.textContent).toContain('Treasury balance: 5 ISK')
+
+    const treasuryAmount = ownerPanel.container.querySelector<HTMLInputElement>('input[aria-label="Amount"]')
+    if (!treasuryAmount) throw new Error('The organization treasury amount control was not rendered.')
+    treasuryAmount.value = '1.234'
+    treasuryAmount.dispatchEvent(new Event('input', { bubbles: true }))
+    actionButton(ownerPanel.container, 'treasury-deposit')?.click()
+    await vi.waitFor(() => expect(commandOf(ownerPanel.commands, 'mmoomm.organization.treasury.deposit')).toBeDefined())
+    expect(commandOf(ownerPanel.commands, 'mmoomm.organization.treasury.deposit')).toMatchObject({
+      payload: { organizationId, amountMinorUnits: 1234 }
+    })
+    await waitForReady(ownerPanel.container)
+
+    treasuryAmount.value = '10'
+    treasuryAmount.dispatchEvent(new Event('input', { bubbles: true }))
+    expect(actionButton(ownerPanel.container, 'treasury-withdraw')?.disabled).toBe(true)
+    treasuryAmount.value = '2.5'
+    treasuryAmount.dispatchEvent(new Event('input', { bubbles: true }))
+    expect(actionButton(ownerPanel.container, 'treasury-withdraw')?.disabled).toBe(false)
+    actionButton(ownerPanel.container, 'treasury-withdraw')?.click()
+    await vi.waitFor(() => expect(commandOf(ownerPanel.commands, 'mmoomm.organization.treasury.withdraw')).toBeDefined())
+    expect(commandOf(ownerPanel.commands, 'mmoomm.organization.treasury.withdraw')).toMatchObject({
+      payload: { organizationId, amountMinorUnits: 2500 }
+    })
+    await waitForReady(ownerPanel.container)
+
+    const item = ownerPanel.container.querySelector<HTMLSelectElement>('select[aria-label="Stored item"]')
+    const quantity = ownerPanel.container.querySelector<HTMLInputElement>('input[aria-label="Quantity to transfer"]')
+    if (!item || !quantity) throw new Error('The organization market inventory controls were not rendered.')
+    item.value = 'IRON_ORE'
+    item.dispatchEvent(new Event('change', { bubbles: true }))
+    quantity.value = '2'
+    quantity.dispatchEvent(new Event('input', { bubbles: true }))
+    actionButton(ownerPanel.container, 'market-inventory-deposit')?.click()
+    await vi.waitFor(() => expect(commandOf(ownerPanel.commands, 'mmoomm.organization.market-inventory.deposit')).toBeDefined())
+    expect(commandOf(ownerPanel.commands, 'mmoomm.organization.market-inventory.deposit')).toMatchObject({
+      payload: { organizationId, expectedRevision: 4, resourceCode: 'IRON_ORE', quantity: 2 }
+    })
+
+    const memberPanel = mountPanel('en', 'member')
+    await waitForReady(memberPanel.container)
+    const memberAmount = memberPanel.container.querySelector<HTMLInputElement>('input[aria-label="Amount"]')
+    if (!memberAmount) throw new Error('The organization treasury amount control was not rendered for a member.')
+    memberAmount.value = '1'
+    memberAmount.dispatchEvent(new Event('input', { bubbles: true }))
+    expect(actionButton(memberPanel.container, 'treasury-deposit')?.disabled).toBe(false)
+    expect(actionButton(memberPanel.container, 'treasury-withdraw')?.disabled).toBe(true)
+    expect(actionButton(memberPanel.container, 'market-inventory-deposit')?.disabled).toBe(true)
+    expect(memberPanel.container.textContent).not.toContain(organizationId)
   })
 
   it('validates organization creation and reports malformed host snapshots without exposing the response', async () => {

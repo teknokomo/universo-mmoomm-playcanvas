@@ -1,5 +1,6 @@
 export * from './authoring/index.js';
 export * from './economy/economyRuntime.js';
+export * from './economy/orderBook.js';
 export * from './gateTravel.js';
 export * from './navigation.js';
 export * from './exploration.js';

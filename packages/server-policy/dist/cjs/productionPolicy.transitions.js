@@ -37,6 +37,7 @@ const commandFingerprint = (command, plan, pilotSkillEffects) => JSON.stringify(
     ...(command.type === 'reserve'
         ? {
             plan,
+            assumptionsVersion: productionPolicy_types_1.MMOOMM_PRODUCTION_ASSUMPTIONS_VERSION,
             ...(pilotSkillEffects ? { productionSpeedBonusBps: pilotSkillEffects.productionSpeedBonusBps } : {})
         }
         : {})
@@ -100,6 +101,7 @@ const reserveJob = (current, command, plan, fingerprint, productionSpeedBonusBps
         facilityId: current.facilityId,
         worldId: current.worldId,
         status: 'reserved',
+        assumptionsVersion: productionPolicy_types_1.MMOOMM_PRODUCTION_ASSUMPTIONS_VERSION,
         plan: plan.plan,
         recipes: current.recipes.filter((recipe) => plan.plan.steps.some((step) => step.recipeId === recipe.recipeId)),
         requiredInputs: plan.requiredInputs,

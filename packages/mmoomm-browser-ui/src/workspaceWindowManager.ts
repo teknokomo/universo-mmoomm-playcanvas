@@ -13,6 +13,7 @@ const WINDOW_DEFINITIONS = [
   { key: 'telemetry', title: 'windowTelemetry', icon: 'telemetry' },
   { key: 'communications', title: 'windowCommunications', icon: 'communications' },
   { key: 'logistics', title: 'windowLogistics', icon: 'logistics' },
+  { key: 'market', title: 'windowMarket', icon: 'market' },
   { key: 'organization', title: 'windowOrganization', icon: 'organization' },
   { key: 'activity', title: 'windowActivity', icon: 'activity' }
 ] as const
@@ -57,6 +58,7 @@ const DEFAULT_WINDOW_STATES: WorkspaceLayout['windows'] = {
   telemetry: { open: true, minimized: false, maximized: false, x: 0.42, y: 0.32, width: 0.25, height: 0.3 },
   communications: { open: true, minimized: false, maximized: false, x: 0.68, y: 0.025, width: 0.3, height: 0.29 },
   logistics: { open: false, minimized: false, maximized: false, x: 0.34, y: 0.28, width: 0.36, height: 0.56 },
+  market: { open: false, minimized: false, maximized: false, x: 0.62, y: 0.32, width: 0.36, height: 0.56 },
   organization: { open: false, minimized: false, maximized: false, x: 0.32, y: 0.2, width: 0.42, height: 0.64 },
   activity: { open: false, minimized: false, maximized: false, x: 0.6, y: 0.24, width: 0.36, height: 0.58 }
 }
@@ -145,6 +147,7 @@ const createWindowIcon = (document: Document, iconName: (typeof WINDOW_DEFINITIO
       'M12 3v4m0 10v4M3 12h4m10 0h4M5.6 5.6l2.8 2.8m7.2 7.2 2.8 2.8m0-12.8-2.8 2.8m-7.2 7.2-2.8 2.8M9 12a3 3 0 1 0 6 0 3 3 0 0 0-6 0Z',
     communications: 'M4 5h16v11h-9l-5 4zM7 9h10M7 12h7',
     logistics: 'M3 7h11v10H3zM14 10h4l3 3v4h-7zM7 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4Zm12 0a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z',
+    market: 'M3 5h18v14H3zM3 9h18M8 5v4m8-4v4M7 13h3m4 0h3m-10 3h4m4 0h2',
     organization: 'M4 20v-2a4 4 0 0 1 4-4h3a4 4 0 0 1 4 4v2M9.5 10a3 3 0 1 0 0-6 3 3 0 0 0 0 6Zm7-5h4m-2-2v4m-2 9h4m-2-2v4',
     activity: 'M3 12h4l2-7 4 14 2-7h6'
   }

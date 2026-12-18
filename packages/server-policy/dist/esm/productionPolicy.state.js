@@ -52,6 +52,7 @@ const validateJobShape = (value, state) => {
             'facilityId',
             'worldId',
             'status',
+            'assumptionsVersion',
             'plan',
             'recipes',
             'requiredInputs',
@@ -75,6 +76,8 @@ const validateJobShape = (value, state) => {
             value.status !== 'recovering' &&
             value.status !== 'completed' &&
             value.status !== 'cancelled') ||
+        !isSafeQuantity(value.assumptionsVersion, false) ||
+        value.assumptionsVersion === 0 ||
         !Array.isArray(value.recipes) ||
         value.recipes.length === 0 ||
         value.recipes.length > MAX_PRODUCTION_STEPS ||

@@ -52,6 +52,23 @@ export type OrganizationPayloads = {
         resourceCode: string;
         quantity: number;
     }>;
+    'mmoomm.organization.treasury.snapshot': Readonly<{
+        organizationId: string;
+    }>;
+    'mmoomm.organization.treasury.deposit': Readonly<{
+        organizationId: string;
+        amountMinorUnits: number;
+    }>;
+    'mmoomm.organization.treasury.withdraw': Readonly<{
+        organizationId: string;
+        amountMinorUnits: number;
+    }>;
+    'mmoomm.organization.market-inventory.deposit': Readonly<{
+        organizationId: string;
+        expectedRevision: number;
+        resourceCode: string;
+        quantity: number;
+    }>;
 };
 export type MmoommOrganizationCommandName = keyof OrganizationPayloads;
 export type MmoommOrganizationCommand = {
@@ -78,7 +95,7 @@ type LocalizedText = Readonly<{
 }>;
 export type OrganizationCopyKey = Parameters<typeof localizeUiText>[0];
 export type OrganizationMutationCommand = Extract<MmoommOrganizationCommand, {
-    commandName: 'mmoomm.organization.create' | 'mmoomm.organization.invite' | 'mmoomm.organization.invitation.accept' | 'mmoomm.organization.member.role.update' | 'mmoomm.organization.member.remove' | 'mmoomm.organization.storage.deposit' | 'mmoomm.organization.storage.withdraw';
+    commandName: 'mmoomm.organization.create' | 'mmoomm.organization.invite' | 'mmoomm.organization.invitation.accept' | 'mmoomm.organization.member.role.update' | 'mmoomm.organization.member.remove' | 'mmoomm.organization.storage.deposit' | 'mmoomm.organization.storage.withdraw' | 'mmoomm.organization.treasury.deposit' | 'mmoomm.organization.treasury.withdraw' | 'mmoomm.organization.market-inventory.deposit';
 }>;
 export type OrganizationEntry = Readonly<{
     organizationId: string;
@@ -129,6 +146,13 @@ export type OrganizationView = Readonly<{
     members: readonly OrganizationMember[];
     invitations: readonly OrganizationPendingInvitation[];
 }>;
+export type OrganizationTreasurySnapshot = Readonly<{
+    organizationId: string;
+    currencyCode: string;
+    balanceMinorUnits: string;
+    canDeposit: boolean;
+    canWithdraw: boolean;
+}>;
 export type InviteCandidate = Readonly<{
     userId: string;
     displayName: string;
@@ -163,6 +187,7 @@ export declare const isPositiveQuantity: (value: unknown, max?: number) => value
 export declare const isVisibleText: (value: unknown, min: number, max: number) => value is string;
 export declare const isAssignableRole: (value: unknown) => value is MmoommOrganizationAssignableRole;
 export declare const isOrganizationView: (value: unknown) => value is OrganizationView;
+export declare const isOrganizationTreasurySnapshot: (value: unknown) => value is OrganizationTreasurySnapshot;
 export declare const isListResult: (value: unknown) => value is Readonly<{
     organizations: readonly OrganizationEntry[];
 }>;

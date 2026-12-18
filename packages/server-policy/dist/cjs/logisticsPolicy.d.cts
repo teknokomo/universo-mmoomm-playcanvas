@@ -7,6 +7,9 @@ export declare const MAX_MMOOMM_LOGISTICS_SHIPMENTS = 2048;
 export declare const MAX_MMOOMM_LOGISTICS_ACTIVE_SHIPMENTS = 256;
 export declare const MAX_MMOOMM_LOGISTICS_OPERATIONS = 1024;
 export declare const MAX_MMOOMM_LOGISTICS_RESERVATION_MS: number;
+export declare const DEFAULT_MMOOMM_LOGISTICS_TRANSIT_DURATION_MS: number;
+export declare const MIN_MMOOMM_LOGISTICS_TRANSIT_DURATION_MS = 1000;
+export declare const MAX_MMOOMM_LOGISTICS_TRANSIT_DURATION_MS: number;
 export declare const MAX_MMOOMM_LOGISTICS_STATE_CHARACTERS = 4194304;
 export declare const MAX_MMOOMM_LOGISTICS_OPERATION_FINGERPRINT_LENGTH = 32768;
 export declare const mmoommLogisticsItemDefinitionSchema: z.ZodObject<{
@@ -25,6 +28,10 @@ export declare const mmoommLogisticsCargoLineSchema: z.ZodObject<{
     quantity: z.ZodNumber;
     capacityUnitsPerUnit: z.ZodNumber;
 }, z.core.$strict>;
+export declare const mmoommLogisticsPolicyConfigurationSchema: z.ZodObject<{
+    transitDurationMs: z.ZodNumber;
+}, z.core.$strict>;
+export type MmoommLogisticsPolicyConfiguration = z.infer<typeof mmoommLogisticsPolicyConfigurationSchema>;
 declare const logisticsShipmentSchema: z.ZodObject<{
     shipmentId: z.ZodString;
     sourceLocationId: z.ZodString;
@@ -45,6 +52,7 @@ declare const logisticsShipmentSchema: z.ZodObject<{
     reservedAtMs: z.ZodNumber;
     reservationExpiresAtMs: z.ZodNumber;
     dispatchedAtMs: z.ZodOptional<z.ZodNumber>;
+    deliveryAvailableAtMs: z.ZodOptional<z.ZodNumber>;
     deliveredAtMs: z.ZodOptional<z.ZodNumber>;
     cancelledAtMs: z.ZodOptional<z.ZodNumber>;
 }, z.core.$strict>;
@@ -91,6 +99,7 @@ export declare const mmoommLogisticsStateSchema: z.ZodObject<{
         reservedAtMs: z.ZodNumber;
         reservationExpiresAtMs: z.ZodNumber;
         dispatchedAtMs: z.ZodOptional<z.ZodNumber>;
+        deliveryAvailableAtMs: z.ZodOptional<z.ZodNumber>;
         deliveredAtMs: z.ZodOptional<z.ZodNumber>;
         cancelledAtMs: z.ZodOptional<z.ZodNumber>;
     }, z.core.$strict>>;
@@ -138,6 +147,7 @@ export declare const mmoommLogisticsSnapshotSchema: z.ZodObject<{
         reservedAtMs: z.ZodNumber;
         reservationExpiresAtMs: z.ZodNumber;
         dispatchedAtMs: z.ZodOptional<z.ZodNumber>;
+        deliveryAvailableAtMs: z.ZodOptional<z.ZodNumber>;
         deliveredAtMs: z.ZodOptional<z.ZodNumber>;
         cancelledAtMs: z.ZodOptional<z.ZodNumber>;
     }, z.core.$strict>>>;
@@ -195,7 +205,7 @@ export type MmoommLogisticsOperationReceipt = z.infer<typeof mmoommLogisticsOper
 export type MmoommLogisticsSnapshot = z.input<typeof mmoommLogisticsSnapshotSchema>;
 export type MmoommLogisticsState = z.infer<typeof mmoommLogisticsStateSchema>;
 export type MmoommLogisticsCommand = z.infer<typeof mmoommLogisticsCommandSchema>;
-export type MmoommLogisticsFailureCode = 'INVALID_STATE' | 'INVALID_SNAPSHOT' | 'STATE_TOO_LARGE' | 'INVALID_COMMAND' | 'INVALID_TIMESTAMP' | 'OWNER_MISMATCH' | 'CARRIER_SCOPE_MISMATCH' | 'SAME_LOCATION' | 'ITEM_NOT_FOUND' | 'UNIT_MISMATCH' | 'DUPLICATE_CARGO_LINE' | 'INSUFFICIENT_STOCK' | 'CAPACITY_EXCEEDED' | 'ACTIVE_SHIPMENT_LIMIT_REACHED' | 'SHIPMENT_LIMIT_REACHED' | 'SHIPMENT_NOT_FOUND' | 'SHIPMENT_ID_CONFLICT' | 'INVALID_TRANSITION' | 'RESERVATION_EXPIRED' | 'TIMESTAMP_OUT_OF_ORDER' | 'TIMESTAMP_OVERFLOW' | 'OPERATION_ID_CONFLICT' | 'STALE_REVISION' | 'REVISION_EXHAUSTED' | 'OPERATION_LOG_FULL' | 'QUANTITY_OVERFLOW';
+export type MmoommLogisticsFailureCode = 'INVALID_STATE' | 'INVALID_SNAPSHOT' | 'STATE_TOO_LARGE' | 'INVALID_COMMAND' | 'INVALID_POLICY_CONFIGURATION' | 'INVALID_TIMESTAMP' | 'OWNER_MISMATCH' | 'CARRIER_SCOPE_MISMATCH' | 'SAME_LOCATION' | 'ITEM_NOT_FOUND' | 'UNIT_MISMATCH' | 'DUPLICATE_CARGO_LINE' | 'INSUFFICIENT_STOCK' | 'CAPACITY_EXCEEDED' | 'ACTIVE_SHIPMENT_LIMIT_REACHED' | 'SHIPMENT_LIMIT_REACHED' | 'SHIPMENT_NOT_FOUND' | 'SHIPMENT_ID_CONFLICT' | 'INVALID_TRANSITION' | 'TRANSIT_NOT_COMPLETE' | 'RESERVATION_EXPIRED' | 'TIMESTAMP_OUT_OF_ORDER' | 'TIMESTAMP_OVERFLOW' | 'OPERATION_ID_CONFLICT' | 'STALE_REVISION' | 'REVISION_EXHAUSTED' | 'OPERATION_LOG_FULL' | 'QUANTITY_OVERFLOW';
 export type MmoommLogisticsShipmentIntent = Readonly<{
     operationId: string;
     shipmentId: string;
@@ -241,6 +251,6 @@ export type MmoommLogisticsTransitionResult = Readonly<{
 /** Creates a detached immutable logistics snapshot; it performs no persistence or transport work. */
 export declare const createMmoommLogisticsState: (input: MmoommLogisticsSnapshot) => MmoommLogisticsCreateResult;
 /** Applies one deterministic logistics transition and returns host intents without performing I/O. */
-export declare const transitionMmoommLogisticsShipment: (inputState: MmoommLogisticsState, inputCommand: MmoommLogisticsCommand) => MmoommLogisticsTransitionResult;
+export declare const transitionMmoommLogisticsShipment: (inputState: MmoommLogisticsState, inputCommand: MmoommLogisticsCommand, inputPolicyConfiguration?: unknown) => MmoommLogisticsTransitionResult;
 export {};
 //# sourceMappingURL=logisticsPolicy.d.ts.map

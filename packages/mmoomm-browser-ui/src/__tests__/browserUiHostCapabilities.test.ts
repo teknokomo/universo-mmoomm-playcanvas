@@ -226,12 +226,18 @@ describe('MMOOMM browser UI artifact', () => {
     expect(commands.map((command) => command.commandName)).toEqual([
       'mmoomm.organization.list',
       'mmoomm.organization.invitations.list',
-      'mmoomm.organization.snapshot'
+      'mmoomm.organization.snapshot',
+      'mmoomm.organization.treasury.snapshot'
     ])
     expect(commands[2]).toMatchObject({
       scope: 'runtime',
       commandName: 'mmoomm.organization.snapshot',
       payload: { organizationId, locale: 'ru' }
+    })
+    expect(commands[3]).toMatchObject({
+      scope: 'runtime',
+      commandName: 'mmoomm.organization.treasury.snapshot',
+      payload: { organizationId }
     })
     expect(container.textContent).not.toContain(organizationId)
     expect(container.textContent).not.toContain(userId)

@@ -29,6 +29,7 @@ interface ProductionPlanStep {
   stepId: string
   recipeId: string | null
   batches: string
+  dependsOnStepIds: string[]
 }
 
 interface ProductionJob {
@@ -36,6 +37,8 @@ interface ProductionJob {
   status: ProductionJobStatus
   reservedAtMs?: number
   reservationExpiresAtMs?: number
+  plan?: readonly ProductionPlanStep[]
+  assumptionsVersion?: number
 }
 
 interface ProductionState {
@@ -80,7 +83,9 @@ const PRODUCTION_IDENTIFIER = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/u
 const PRODUCTION_COMMAND_ATTEMPTS = 3
 const PRODUCTION_RETRY_DELAYS_MS = [120, 320] as const
 const PRODUCTION_MAX_STEPS = 128
+const PRODUCTION_MAX_DEPENDENCIES_PER_STEP = 128
 const PRODUCTION_MAX_BATCHES = 1_000_000
+const PRODUCTION_MAX_OPERATION_FINGERPRINT_CHARS = 65_536
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
@@ -127,6 +132,90 @@ const readProductionNumber = (value: unknown): number | null => {
 const parseProductionBatches = (value: string): number | null => {
   const batches = Number(value)
   return Number.isSafeInteger(batches) && batches >= 1 && batches <= PRODUCTION_MAX_BATCHES ? batches : null
+}
+
+const isProductionPlanAcyclic = (steps: readonly ProductionPlanStep[]): boolean => {
+  const stepsById = new Map(steps.map((step) => [step.stepId, step]))
+  const indegree = new Map(steps.map((step) => [step.stepId, 0]))
+  const dependents = new Map<string, string[]>()
+  for (const step of steps) {
+    const seen = new Set<string>()
+    for (const dependencyId of step.dependsOnStepIds) {
+      if (dependencyId === step.stepId || seen.has(dependencyId) || !stepsById.has(dependencyId)) return false
+      seen.add(dependencyId)
+      indegree.set(step.stepId, (indegree.get(step.stepId) ?? 0) + 1)
+      const children = dependents.get(dependencyId) ?? []
+      children.push(step.stepId)
+      dependents.set(dependencyId, children)
+    }
+  }
+  const ready = [...indegree].filter(([, degree]) => degree === 0).map(([stepId]) => stepId)
+  let visited = 0
+  while (ready.length > 0) {
+    const stepId = ready.pop()
+    if (!stepId) continue
+    visited += 1
+    for (const child of dependents.get(stepId) ?? []) {
+      const next = (indegree.get(child) ?? 0) - 1
+      indegree.set(child, next)
+      if (next === 0) ready.push(child)
+    }
+  }
+  return visited === steps.length
+}
+
+const readStoredProductionPlan = (value: unknown): readonly ProductionPlanStep[] | null => {
+  if (!isRecord(value) || !Array.isArray(value.steps) || value.steps.length === 0 || value.steps.length > PRODUCTION_MAX_STEPS) return null
+  const steps: ProductionPlanStep[] = []
+  const stepIds = new Set<string>()
+  for (const candidate of value.steps) {
+    if (
+      !isRecord(candidate) ||
+      typeof candidate.stepId !== 'string' ||
+      !PRODUCTION_IDENTIFIER.test(candidate.stepId) ||
+      typeof candidate.recipeId !== 'string' ||
+      !PRODUCTION_IDENTIFIER.test(candidate.recipeId) ||
+      !Array.isArray(candidate.dependsOnStepIds) ||
+      candidate.dependsOnStepIds.length > PRODUCTION_MAX_DEPENDENCIES_PER_STEP
+    ) {
+      return null
+    }
+    const batches = readProductionNumber(candidate.batches)
+    if (batches === null || batches === 0 || batches > PRODUCTION_MAX_BATCHES || stepIds.has(candidate.stepId)) return null
+    const dependencies: string[] = []
+    const seenDependencies = new Set<string>()
+    for (const dependencyId of candidate.dependsOnStepIds) {
+      if (typeof dependencyId !== 'string' || !PRODUCTION_IDENTIFIER.test(dependencyId) || seenDependencies.has(dependencyId)) return null
+      seenDependencies.add(dependencyId)
+      dependencies.push(dependencyId)
+    }
+    stepIds.add(candidate.stepId)
+    steps.push({ stepId: candidate.stepId, recipeId: candidate.recipeId, batches: String(batches), dependsOnStepIds: dependencies })
+  }
+  if (!isProductionPlanAcyclic(steps)) return null
+  return steps
+}
+
+const readProductionAssumptionsVersion = (operations: readonly unknown[], jobId: string): number | undefined => {
+  for (const operation of operations) {
+    if (!isRecord(operation) || operation.jobId !== jobId || typeof operation.requestFingerprint !== 'string') continue
+    if (operation.requestFingerprint.length > PRODUCTION_MAX_OPERATION_FINGERPRINT_CHARS) continue
+    try {
+      const fingerprint: unknown = JSON.parse(operation.requestFingerprint)
+      if (
+        isRecord(fingerprint) &&
+        fingerprint.type === 'reserve' &&
+        fingerprint.jobId === jobId &&
+        Number.isSafeInteger(fingerprint.assumptionsVersion) &&
+        (fingerprint.assumptionsVersion as number) > 0
+      ) {
+        return fingerprint.assumptionsVersion as number
+      }
+    } catch {
+      continue
+    }
+  }
+  return undefined
 }
 
 const readProductionState = (value: unknown): ProductionState | null => {
@@ -177,6 +266,12 @@ const readProductionState = (value: unknown): ProductionState | null => {
     if (durationMs === null || durationMs === 0) return null
     recipes.push({ recipeId: candidate.recipeId, outputCount: candidate.outputs.length, durationMs })
   }
+  const assumptionsVersionByJobId = new Map<string, number>()
+  for (const operation of parsed.operations) {
+    if (!isRecord(operation) || typeof operation.jobId !== 'string') continue
+    const assumptionsVersion = readProductionAssumptionsVersion([operation], operation.jobId)
+    if (assumptionsVersion !== undefined) assumptionsVersionByJobId.set(operation.jobId, assumptionsVersion)
+  }
   const allowedStatuses: readonly ProductionJobStatus[] = ['reserved', 'running', 'recovering', 'completed', 'cancelled']
   const jobs: ProductionJob[] = []
   for (const candidate of parsed.jobs) {
@@ -191,7 +286,19 @@ const readProductionState = (value: unknown): ProductionState | null => {
     const reservationExpiresAtMs = readProductionNumber(candidate.reservationExpiresAtMs)
     if (reservedAtMs === null || reservationExpiresAtMs === null) continue
     if (candidate.ownerUserId !== ownerUserId || candidate.facilityId !== facilityId || candidate.worldId !== worldId) continue
-    jobs.push({ jobId: candidate.jobId, status: candidate.status as ProductionJobStatus, reservedAtMs, reservationExpiresAtMs })
+    const plan = readStoredProductionPlan(candidate.plan)
+    const assumptionsVersion =
+      Number.isSafeInteger(candidate.assumptionsVersion) && (candidate.assumptionsVersion as number) > 0
+        ? (candidate.assumptionsVersion as number)
+        : assumptionsVersionByJobId.get(candidate.jobId)
+    jobs.push({
+      jobId: candidate.jobId,
+      status: candidate.status as ProductionJobStatus,
+      reservedAtMs,
+      reservationExpiresAtMs,
+      ...(plan ? { plan } : {}),
+      ...(assumptionsVersion !== undefined ? { assumptionsVersion } : {})
+    })
   }
   return { ownerUserId, facilityId, worldId, revision, recipes, jobs }
 }
@@ -234,8 +341,15 @@ export const createMmoommProductionManager = (options: ProductionManagerOptions)
   let planSteps: ProductionPlanStep[] = []
   let selectedPlanStepId: string | null = null
   let nextPlanStepNumber = 1
+  let planDraftDirty = false
   let pendingCommand: ProductionCommand | null = null
-  let reportedJob: { productionStateId: string; jobId: string; status: ProductionJobStatus } | null = null
+  let reportedJob: {
+    productionStateId: string
+    jobId: string
+    status: ProductionJobStatus
+    plan?: readonly ProductionPlanStep[]
+    assumptionsVersion?: number
+  } | null = null
   let initializedTarget: { productionStateId: string; facilityId: string; worldId: string } | null = null
   let requestController: AbortController | null = null
   let reloadAfterCurrent = false
@@ -258,17 +372,46 @@ export const createMmoommProductionManager = (options: ProductionManagerOptions)
     if (!record || !firstRecipe) {
       planSteps = []
       selectedPlanStepId = null
+      planDraftDirty = false
       return
     }
-    const step: ProductionPlanStep = { stepId: `step-${nextPlanStepNumber++}`, recipeId: firstRecipe.recipeId, batches: '1' }
+    const step: ProductionPlanStep = {
+      stepId: `step-${nextPlanStepNumber++}`,
+      recipeId: firstRecipe.recipeId,
+      batches: '1',
+      dependsOnStepIds: []
+    }
     planSteps = [step]
     selectedPlanStepId = step.stepId
+    planDraftDirty = false
+  }
+
+  const restorePlanFromJob = (job: ProductionJob | null): boolean => {
+    if (!job?.plan?.length) return false
+    planSteps = job.plan.map((step) => ({ ...step, dependsOnStepIds: [...step.dependsOnStepIds] }))
+    selectedPlanStepId = planSteps[0]?.stepId ?? null
+    nextPlanStepNumber =
+      Math.max(
+        0,
+        ...planSteps.map((step) => {
+          const match = /^step-(\d+)$/u.exec(step.stepId)
+          return match ? Number(match[1]) : 0
+        })
+      ) + 1
+    planDraftDirty = false
+    return true
   }
 
   const isPlanValid = (record: ProductionRecord | null): boolean => {
     if (!record || planSteps.length === 0 || planSteps.length > PRODUCTION_MAX_STEPS) return false
-    return planSteps.every(
-      (step) => record.state.recipes.some((recipe) => recipe.recipeId === step.recipeId) && parseProductionBatches(step.batches) !== null
+    return (
+      isProductionPlanAcyclic(planSteps) &&
+      planSteps.every(
+        (step) =>
+          step.dependsOnStepIds.length <= PRODUCTION_MAX_DEPENDENCIES_PER_STEP &&
+          record.state.recipes.some((recipe) => recipe.recipeId === step.recipeId) &&
+          parseProductionBatches(step.batches) !== null
+      )
     )
   }
 
@@ -277,10 +420,22 @@ export const createMmoommProductionManager = (options: ProductionManagerOptions)
     if (!record) return []
     const jobs = [...record.state.jobs]
     if (reportedJob?.productionStateId === record.productionStateId && !jobs.some((job) => job.jobId === reportedJob?.jobId)) {
-      jobs.push({ jobId: reportedJob.jobId, status: reportedJob.status })
+      jobs.push({
+        jobId: reportedJob.jobId,
+        status: reportedJob.status,
+        ...(reportedJob.plan ? { plan: reportedJob.plan } : {}),
+        ...(reportedJob.assumptionsVersion !== undefined ? { assumptionsVersion: reportedJob.assumptionsVersion } : {})
+      })
     } else if (reportedJob?.productionStateId === record.productionStateId) {
       const index = jobs.findIndex((job) => job.jobId === reportedJob?.jobId)
-      if (index >= 0) jobs[index] = { ...jobs[index]!, status: reportedJob.status }
+      if (index >= 0) {
+        jobs[index] = {
+          ...jobs[index]!,
+          status: reportedJob.status,
+          ...(reportedJob.plan ? { plan: reportedJob.plan } : {}),
+          ...(reportedJob.assumptionsVersion !== undefined ? { assumptionsVersion: reportedJob.assumptionsVersion } : {})
+        }
+      }
     }
     return jobs.sort((left, right) => (right.reservedAtMs ?? 0) - (left.reservedAtMs ?? 0)).slice(0, 20)
   }
@@ -423,6 +578,7 @@ export const createMmoommProductionManager = (options: ProductionManagerOptions)
         selectedJobId =
           jobs.find((job) => job.status === 'reserved' || job.status === 'running' || job.status === 'recovering')?.jobId ?? null
       }
+      if (!planDraftDirty) restorePlanFromJob(selectedJob())
       scheduleReservationRecoveryAvailability()
       if (initializedScopeMismatch) {
         loadError = productionText(
@@ -645,11 +801,11 @@ export const createMmoommProductionManager = (options: ProductionManagerOptions)
       if (action === 'reserve') {
         if (!record || !isPlanValid(record)) return
         payload.plan = {
-          steps: planSteps.map((step, index) => ({
+          steps: planSteps.map((step) => ({
             stepId: step.stepId,
             recipeId: step.recipeId!,
             batches: parseProductionBatches(step.batches)!,
-            dependsOnStepIds: index === 0 ? [] : [planSteps[index - 1]!.stepId]
+            dependsOnStepIds: [...step.dependsOnStepIds].sort()
           }))
         }
       }
@@ -679,9 +835,20 @@ export const createMmoommProductionManager = (options: ProductionManagerOptions)
       if (!targetRecord) throw new Error('PRODUCTION_STATE_DISAPPEARED')
       if (!('revision' in result) || !('status' in result)) throw new Error('PRODUCTION_COMMAND_RESPONSE_INVALID')
       targetRecord.revision = result.revision
-      reportedJob = { productionStateId: targetRecord.productionStateId, jobId: String(command.payload.jobId), status: result.status }
+      const savedPlan =
+        action === 'reserve' ? planSteps.map((step) => ({ ...step, dependsOnStepIds: [...step.dependsOnStepIds] })) : selectedJob()?.plan
+      const savedAssumptionsVersion = action === 'reserve' ? undefined : selectedJob()?.assumptionsVersion
+      const nextReportedJob = {
+        productionStateId: targetRecord.productionStateId,
+        jobId: String(command.payload.jobId),
+        status: result.status,
+        ...(savedPlan ? { plan: savedPlan } : {}),
+        ...(savedAssumptionsVersion !== undefined ? { assumptionsVersion: savedAssumptionsVersion } : {})
+      }
+      reportedJob = nextReportedJob
+      if (action === 'reserve') planDraftDirty = false
       selectedStateId = targetRecord.productionStateId
-      selectedJobId = reportedJob.jobId
+      selectedJobId = nextReportedJob.jobId
       scheduleReservationRecoveryAvailability()
       pendingCommand = null
       commandError = null
@@ -743,6 +910,58 @@ export const createMmoommProductionManager = (options: ProductionManagerOptions)
           }
         })
       })
+      const stepIndexes = new Map(planSteps.map((step, index) => [step.stepId, index + 1]))
+      const edgeChoices = planSteps.flatMap((step, dependentIndex) =>
+        step.dependsOnStepIds.flatMap((dependencyId) => {
+          const dependencyIndex = stepIndexes.get(dependencyId)
+          if (dependencyIndex === undefined) return []
+          return [
+            {
+              value: dependencyId + '|' + step.stepId,
+              label: productionText('graphEdge', 'Step {{from}} → Step {{to}}', 'Шаг {{from}} → шаг {{to}}', {
+                from: dependencyIndex,
+                to: dependentIndex + 1
+              }),
+              pressed: true
+            }
+          ]
+        })
+      )
+      panels.push({
+        id: 'production-plan-edges',
+        label: productionText('graphEdges', 'Production dependencies', 'Зависимости производства'),
+        choices: edgeChoices
+      })
+      const selectedStepIndex = planSteps.findIndex((step) => step.stepId === selectedPlanStepId)
+      const selectedStep = selectedPlanStep()
+      if (selectedStep && planSteps.length > 1) {
+        panels.push({
+          id: 'production-dependency-candidates',
+          label: productionText('dependenciesForStep', 'Prerequisites for Step {{index}}', 'Предшествующие шаги для шага {{index}}', {
+            index: selectedStepIndex + 1
+          }),
+          selectedSummary: productionText(
+            'dependencyToggleHint',
+            'Select a step to add or remove its prerequisite link.',
+            'Выберите шаг, чтобы добавить или убрать связь-предшественник.'
+          ),
+          choices: planSteps
+            .map((candidate, index) => ({ candidate, index }))
+            .filter(({ candidate }) => candidate.stepId !== selectedStep.stepId)
+            .map(({ candidate, index }) => ({
+              value: candidate.stepId,
+              label: productionText('stepNumber', 'Step {{index}}', 'Шаг {{index}}', { index: index + 1 }),
+              detail: productionText(
+                selectedStep.dependsOnStepIds.includes(candidate.stepId) ? 'dependencyRemove' : 'dependencyAdd',
+                selectedStep.dependsOnStepIds.includes(candidate.stepId) ? 'Connected · select to remove' : 'Select to add as prerequisite',
+                selectedStep.dependsOnStepIds.includes(candidate.stepId)
+                  ? 'Связан · выберите, чтобы убрать'
+                  : 'Выберите, чтобы добавить связь'
+              ),
+              pressed: selectedStep.dependsOnStepIds.includes(candidate.stepId)
+            }))
+        })
+      }
     }
     if (record?.state.recipes.length) {
       panels.push({
@@ -872,6 +1091,33 @@ export const createMmoommProductionManager = (options: ProductionManagerOptions)
         label: productionText('jobLabel', 'Production job', 'Производственное задание'),
         value: job ? productionStatusText(job.status) : productionText('noJob', 'No job selected.', 'Задание не выбрано.')
       },
+      {
+        id: 'production-plan-persistence',
+        label: productionText('planPersistenceLabel', 'Plan persistence', 'Сохранение плана'),
+        value: job?.plan
+          ? productionText('planSaved', 'Saved with this production job.', 'План сохранён вместе с этим заданием.')
+          : productionText(
+              'planDraft',
+              'This draft is local. Saving creates a reserved production job.',
+              'Черновик хранится локально. При сохранении будет создано зарезервированное задание.'
+            )
+      },
+      ...(job?.assumptionsVersion !== undefined
+        ? [
+            {
+              id: 'production-assumptions-version',
+              label: productionText('assumptionsLabel', 'Calculation assumptions', 'Параметры расчёта'),
+              value: productionText(
+                'assumptionsVersion',
+                'Production rules version {{version}}',
+                'Версия правил производства {{version}}',
+                {
+                  version: job.assumptionsVersion
+                }
+              )
+            }
+          ]
+        : []),
       ...planSteps.map((step, index) => {
         const stepRecipeIndex = record?.state.recipes.findIndex((candidate) => candidate.recipeId === step.recipeId) ?? -1
         const stepRecipe =
@@ -879,9 +1125,11 @@ export const createMmoommProductionManager = (options: ProductionManagerOptions)
             ? productionText('recipeNumber', 'Recipe {{index}}', 'Рецепт {{index}}', { index: stepRecipeIndex + 1 })
             : productionText('chooseRecipe', 'Choose a recipe', 'Выберите рецепт')
         const dependency =
-          index === 0
-            ? productionText('firstChainStep', 'First in chain', 'Первый шаг цепочки')
-            : productionText('afterStep', 'After step {{index}}', 'После шага {{index}}', { index })
+          step.dependsOnStepIds.length === 0
+            ? productionText('independentStep', 'No prerequisites', 'Нет предшествующих шагов')
+            : productionText('dependencyCount', '{{count}} prerequisites', 'Предшествующих шагов: {{count}}', {
+                count: step.dependsOnStepIds.length
+              })
         return {
           id: 'production-plan-' + step.stepId,
           label: productionText('stepNumber', 'Step {{index}}', 'Шаг {{index}}', { index: index + 1 }),
@@ -940,7 +1188,7 @@ export const createMmoommProductionManager = (options: ProductionManagerOptions)
         : []),
       {
         id: 'production-reserve',
-        label: productionText('reserve', 'Reserve job', 'Зарезервировать задание'),
+        label: productionText('reserve', 'Save plan and reserve job', 'Сохранить план и зарезервировать задание'),
         disabled: !isPlanValid(record) || loading || busy || Boolean(pendingCommand) || !options.canUseHost()
       },
       ...(job?.status === 'reserved' || job?.status === 'recovering'
@@ -1031,9 +1279,15 @@ export const createMmoommProductionManager = (options: ProductionManagerOptions)
           (lastStep?.recipeId && record.state.recipes.some((recipe) => recipe.recipeId === lastStep.recipeId) ? lastStep.recipeId : null) ??
           record.state.recipes[0]?.recipeId ??
           null
-        const step: ProductionPlanStep = { stepId: `step-${nextPlanStepNumber++}`, recipeId: defaultRecipeId, batches: '1' }
+        const step: ProductionPlanStep = {
+          stepId: `step-${nextPlanStepNumber++}`,
+          recipeId: defaultRecipeId,
+          batches: '1',
+          dependsOnStepIds: []
+        }
         planSteps = [...planSteps, step]
         selectedPlanStepId = step.stepId
+        planDraftDirty = true
         commandError = null
         publish()
         return true
@@ -1042,8 +1296,14 @@ export const createMmoommProductionManager = (options: ProductionManagerOptions)
         if (busy || pendingCommand || planSteps.length <= 1 || !selectedPlanStepId) return true
         const selectedIndex = planSteps.findIndex((step) => step.stepId === selectedPlanStepId)
         if (selectedIndex < 0) return true
-        planSteps = planSteps.filter((step) => step.stepId !== selectedPlanStepId)
+        planSteps = planSteps
+          .filter((step) => step.stepId !== selectedPlanStepId)
+          .map((step) => ({
+            ...step,
+            dependsOnStepIds: step.dependsOnStepIds.filter((dependencyId) => dependencyId !== selectedPlanStepId)
+          }))
         selectedPlanStepId = planSteps[Math.max(0, selectedIndex - 1)]?.stepId ?? planSteps[0]?.stepId ?? null
+        planDraftDirty = true
         commandError = null
         publish()
         return true
@@ -1078,25 +1338,54 @@ export const createMmoommProductionManager = (options: ProductionManagerOptions)
         selectedJobId =
           jobsForSelectedRecord().find((job) => job.status === 'reserved' || job.status === 'running' || job.status === 'recovering')
             ?.jobId ?? null
+        restorePlanFromJob(selectedJob())
         scheduleReservationRecoveryAvailability()
       } else if (panelId === 'production-plan-steps' && planSteps.some((step) => step.stepId === value)) {
         selectedPlanStepId = value
+      } else if (panelId === 'production-dependency-candidates') {
+        const selectedStep = selectedPlanStep()
+        if (!selectedStep || !planSteps.some((step) => step.stepId === value)) return
+        const linked = selectedStep.dependsOnStepIds.includes(value)
+        const nextSteps = planSteps.map((step) =>
+          step.stepId === selectedStep.stepId
+            ? {
+                ...step,
+                dependsOnStepIds: linked
+                  ? step.dependsOnStepIds.filter((dependencyId) => dependencyId !== value)
+                  : [...step.dependsOnStepIds, value]
+              }
+            : step
+        )
+        if (!linked && !isProductionPlanAcyclic(nextSteps)) {
+          commandError = productionText(
+            'dependencyCycle',
+            'That dependency would create a cycle. The link was not added.',
+            'Эта зависимость создаст цикл. Связь не добавлена.'
+          )
+          publish()
+          return
+        }
+        planSteps = nextSteps
+        planDraftDirty = true
       } else if (panelId === 'production-recipes' && selectedRecord()?.state.recipes.some((recipe) => recipe.recipeId === value)) {
         const step = selectedPlanStep()
         if (!step) return
         planSteps = planSteps.map((candidate) => (candidate.stepId === step.stepId ? { ...candidate, recipeId: value } : candidate))
       } else if (panelId === 'production-jobs' && jobsForSelectedRecord().some((job) => job.jobId === value)) {
         selectedJobId = value
+        restorePlanFromJob(selectedJob())
         scheduleReservationRecoveryAvailability()
       } else {
         return
       }
       commandError = null
+      if (panelId === 'production-recipes') planDraftDirty = true
       publish()
     },
     setBatchCount(stepId, value) {
       if (busy || pendingCommand || !planSteps.some((step) => step.stepId === stepId)) return
       planSteps = planSteps.map((step) => (step.stepId === stepId ? { ...step, batches: value } : step))
+      planDraftDirty = true
       publish()
     }
   }

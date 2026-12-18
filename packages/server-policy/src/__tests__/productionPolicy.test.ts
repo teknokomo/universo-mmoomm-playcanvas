@@ -10,6 +10,7 @@ import {
   MAX_PRODUCTION_PLAN_SERIALIZED_LENGTH,
   MAX_PRODUCTION_RESERVATION_WINDOW_MS,
   MAX_PRODUCTION_STEPS,
+  MMOOMM_PRODUCTION_ASSUMPTIONS_VERSION,
   createMmoommProductionState,
   transitionMmoommProductionJob,
   validateMmoommProductionChain,
@@ -649,6 +650,7 @@ describe('MMOOMM production policy', () => {
     const state = makeState()
     const command = reserveCommand(state)
     const reserved = successful(transitionMmoommProductionJob(state, command))
+    expect(reserved.job.assumptionsVersion).toBe(MMOOMM_PRODUCTION_ASSUMPTIONS_VERSION)
 
     expect(transitionMmoommProductionJob(reserved.state, command)).toMatchObject({
       ok: true,
@@ -657,6 +659,24 @@ describe('MMOOMM production policy', () => {
       state: { revision: 1 },
       hostCommands: []
     })
+    const storedFingerprint = JSON.parse(reserved.state.operations[0]!.requestFingerprint) as Record<string, unknown>
+    expect(storedFingerprint.assumptionsVersion).toBe(MMOOMM_PRODUCTION_ASSUMPTIONS_VERSION)
+
+    const staleAssumptionsState = {
+      ...reserved.state,
+      operations: reserved.state.operations.map((operation) =>
+        operation.operationId === command.operationId
+          ? {
+              ...operation,
+              requestFingerprint: JSON.stringify({
+                ...storedFingerprint,
+                assumptionsVersion: MMOOMM_PRODUCTION_ASSUMPTIONS_VERSION - 1
+              })
+            }
+          : operation
+      )
+    }
+    expect(transitionMmoommProductionJob(staleAssumptionsState, command)).toMatchObject({ ok: false, code: 'OPERATION_ID_CONFLICT' })
     expect(
       transitionMmoommProductionJob(
         reserved.state,

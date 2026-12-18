@@ -1,4 +1,4 @@
-import { MAX_PRODUCTION_INVENTORY_ENTRIES, MAX_PRODUCTION_JOBS, MAX_PRODUCTION_OPERATION_FINGERPRINT_LENGTH, MAX_PRODUCTION_OPERATIONS, MAX_PRODUCTION_JOB_DURATION_MS, MAX_PRODUCTION_RESERVATION_WINDOW_MS } from './productionPolicy.types.js';
+import { MAX_PRODUCTION_INVENTORY_ENTRIES, MAX_PRODUCTION_JOBS, MAX_PRODUCTION_OPERATION_FINGERPRINT_LENGTH, MAX_PRODUCTION_OPERATIONS, MAX_PRODUCTION_JOB_DURATION_MS, MAX_PRODUCTION_RESERVATION_WINDOW_MS, MMOOMM_PRODUCTION_ASSUMPTIONS_VERSION } from './productionPolicy.types.js';
 import { analyzePlan } from './productionPolicy.plan.js';
 import { hasCapacityForActiveJobs, inputAvailabilityError, validateState } from './productionPolicy.state.js';
 import { hasProductionStateAggregateBounds } from './productionPolicy.budget.js';
@@ -34,6 +34,7 @@ const commandFingerprint = (command, plan, pilotSkillEffects) => JSON.stringify(
     ...(command.type === 'reserve'
         ? {
             plan,
+            assumptionsVersion: MMOOMM_PRODUCTION_ASSUMPTIONS_VERSION,
             ...(pilotSkillEffects ? { productionSpeedBonusBps: pilotSkillEffects.productionSpeedBonusBps } : {})
         }
         : {})
@@ -97,6 +98,7 @@ const reserveJob = (current, command, plan, fingerprint, productionSpeedBonusBps
         facilityId: current.facilityId,
         worldId: current.worldId,
         status: 'reserved',
+        assumptionsVersion: MMOOMM_PRODUCTION_ASSUMPTIONS_VERSION,
         plan: plan.plan,
         recipes: current.recipes.filter((recipe) => plan.plan.steps.some((step) => step.recipeId === recipe.recipeId)),
         requiredInputs: plan.requiredInputs,

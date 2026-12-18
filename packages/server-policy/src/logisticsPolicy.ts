@@ -9,6 +9,9 @@ export const MAX_MMOOMM_LOGISTICS_SHIPMENTS = 2_048
 export const MAX_MMOOMM_LOGISTICS_ACTIVE_SHIPMENTS = 256
 export const MAX_MMOOMM_LOGISTICS_OPERATIONS = 1_024
 export const MAX_MMOOMM_LOGISTICS_RESERVATION_MS = 24 * 60 * 60 * 1_000
+export const DEFAULT_MMOOMM_LOGISTICS_TRANSIT_DURATION_MS = 60 * 1_000
+export const MIN_MMOOMM_LOGISTICS_TRANSIT_DURATION_MS = 1_000
+export const MAX_MMOOMM_LOGISTICS_TRANSIT_DURATION_MS = 7 * 24 * 60 * 60 * 1_000
 export const MAX_MMOOMM_LOGISTICS_STATE_CHARACTERS = 4_194_304
 export const MAX_MMOOMM_LOGISTICS_OPERATION_FINGERPRINT_LENGTH = 32_768
 
@@ -18,6 +21,7 @@ const userIdSchema = z.uuid()
 const timestampSchema = z.number().int().min(0).max(MAX_SAFE_INTEGER)
 const quantitySchema = z.number().int().min(0).max(MAX_MMOOMM_LOGISTICS_QUANTITY)
 const positiveQuantitySchema = z.number().int().min(1).max(MAX_MMOOMM_LOGISTICS_QUANTITY)
+const transitDurationSchema = z.number().int().min(MIN_MMOOMM_LOGISTICS_TRANSIT_DURATION_MS).max(MAX_MMOOMM_LOGISTICS_TRANSIT_DURATION_MS)
 const identifierSchema = z
   .string()
   .min(1)
@@ -49,6 +53,9 @@ export const mmoommLogisticsCargoLineSchema = z.strictObject({
   capacityUnitsPerUnit: positiveQuantitySchema
 })
 
+export const mmoommLogisticsPolicyConfigurationSchema = z.strictObject({ transitDurationMs: transitDurationSchema })
+export type MmoommLogisticsPolicyConfiguration = z.infer<typeof mmoommLogisticsPolicyConfigurationSchema>
+
 const logisticsShipmentSchema = z.strictObject({
   shipmentId: uuidV7Schema,
   sourceLocationId: uuidV7Schema,
@@ -59,6 +66,7 @@ const logisticsShipmentSchema = z.strictObject({
   reservedAtMs: timestampSchema,
   reservationExpiresAtMs: timestampSchema,
   dispatchedAtMs: timestampSchema.optional(),
+  deliveryAvailableAtMs: timestampSchema.optional(),
   deliveredAtMs: timestampSchema.optional(),
   cancelledAtMs: timestampSchema.optional()
 })
@@ -147,6 +155,18 @@ export const mmoommLogisticsStateSchema = z
         addIssue(['shipments', shipmentIndex, 'reservationExpiresAtMs'], 'Reservation expiry is outside the allowed window.')
       }
 
+      const deliveryTimeShapeValid =
+        shipment.deliveryAvailableAtMs === undefined ||
+        (shipment.dispatchedAtMs !== undefined &&
+          shipment.deliveryAvailableAtMs - shipment.dispatchedAtMs >= MIN_MMOOMM_LOGISTICS_TRANSIT_DURATION_MS &&
+          shipment.deliveryAvailableAtMs - shipment.dispatchedAtMs <= MAX_MMOOMM_LOGISTICS_TRANSIT_DURATION_MS)
+      if (!deliveryTimeShapeValid) {
+        addIssue(
+          ['shipments', shipmentIndex, 'deliveryAvailableAtMs'],
+          'Delivery availability must be within the allowed transit duration after dispatch.'
+        )
+      }
+
       const timeShapeValid =
         (shipment.status === 'reserved' &&
           shipment.dispatchedAtMs === undefined &&
@@ -163,7 +183,7 @@ export const mmoommLogisticsStateSchema = z
           shipment.dispatchedAtMs >= shipment.reservedAtMs &&
           shipment.dispatchedAtMs < shipment.reservationExpiresAtMs &&
           shipment.deliveredAtMs !== undefined &&
-          shipment.deliveredAtMs >= shipment.dispatchedAtMs &&
+          shipment.deliveredAtMs >= Math.max(shipment.dispatchedAtMs, shipment.deliveryAvailableAtMs ?? shipment.dispatchedAtMs) &&
           shipment.cancelledAtMs === undefined) ||
         (shipment.status === 'cancelled' &&
           shipment.deliveredAtMs === undefined &&
@@ -315,6 +335,7 @@ export type MmoommLogisticsFailureCode =
   | 'INVALID_SNAPSHOT'
   | 'STATE_TOO_LARGE'
   | 'INVALID_COMMAND'
+  | 'INVALID_POLICY_CONFIGURATION'
   | 'INVALID_TIMESTAMP'
   | 'OWNER_MISMATCH'
   | 'CARRIER_SCOPE_MISMATCH'
@@ -329,6 +350,7 @@ export type MmoommLogisticsFailureCode =
   | 'SHIPMENT_NOT_FOUND'
   | 'SHIPMENT_ID_CONFLICT'
   | 'INVALID_TRANSITION'
+  | 'TRANSIT_NOT_COMPLETE'
   | 'RESERVATION_EXPIRED'
   | 'TIMESTAMP_OUT_OF_ORDER'
   | 'TIMESTAMP_OVERFLOW'
@@ -638,7 +660,8 @@ const updateInventoryForDelivery = (
 /** Applies one deterministic logistics transition and returns host intents without performing I/O. */
 export const transitionMmoommLogisticsShipment = (
   inputState: MmoommLogisticsState,
-  inputCommand: MmoommLogisticsCommand
+  inputCommand: MmoommLogisticsCommand,
+  inputPolicyConfiguration: unknown = { transitDurationMs: DEFAULT_MMOOMM_LOGISTICS_TRANSIT_DURATION_MS }
 ): MmoommLogisticsTransitionResult => {
   const parsedState = mmoommLogisticsStateSchema.safeParse(inputState)
   if (!parsedState.success) return failure('INVALID_STATE')
@@ -651,6 +674,8 @@ export const transitionMmoommLogisticsShipment = (
   const parsedCommand = mmoommLogisticsCommandSchema.safeParse(inputCommand)
   if (!parsedCommand.success) return failure('INVALID_COMMAND')
   const command = parsedCommand.data
+  const parsedPolicyConfiguration = mmoommLogisticsPolicyConfigurationSchema.safeParse(inputPolicyConfiguration)
+  const transitDurationMs = parsedPolicyConfiguration.success ? parsedPolicyConfiguration.data.transitDurationMs : undefined
 
   if (command.actorUserId !== current.ownerUserId) return failure('OWNER_MISMATCH')
   if (command.carrierId !== current.carrierId) return failure('CARRIER_SCOPE_MISMATCH')
@@ -680,10 +705,14 @@ export const transitionMmoommLogisticsShipment = (
     if (shipment.status !== 'reserved') return failure('INVALID_TRANSITION')
     if (command.nowMs < shipment.reservedAtMs) return failure('TIMESTAMP_OUT_OF_ORDER')
     if (command.nowMs >= shipment.reservationExpiresAtMs) return failure('RESERVATION_EXPIRED')
+    if (transitDurationMs === undefined) return failure('INVALID_POLICY_CONFIGURATION')
+    const deliveryAvailableAtMs = addExact(command.nowMs, transitDurationMs)
+    if (deliveryAvailableAtMs === null) return failure('TIMESTAMP_OVERFLOW')
     const dispatched: MmoommLogisticsShipment = freezeShipment({
       ...shipment,
       status: 'in_transit',
-      dispatchedAtMs: command.nowMs
+      dispatchedAtMs: command.nowMs,
+      deliveryAvailableAtMs
     })
     return commitTransition(
       current,
@@ -698,11 +727,19 @@ export const transitionMmoommLogisticsShipment = (
   if (command.type === 'deliver') {
     if (shipment.status !== 'in_transit' || shipment.dispatchedAtMs === undefined) return failure('INVALID_TRANSITION')
     if (command.nowMs < shipment.dispatchedAtMs) return failure('TIMESTAMP_OUT_OF_ORDER')
+    let deliveryAvailableAtMs = shipment.deliveryAvailableAtMs
+    if (deliveryAvailableAtMs === undefined) {
+      if (transitDurationMs === undefined) return failure('INVALID_POLICY_CONFIGURATION')
+      deliveryAvailableAtMs = addExact(shipment.dispatchedAtMs, transitDurationMs) ?? undefined
+      if (deliveryAvailableAtMs === undefined) return failure('TIMESTAMP_OVERFLOW')
+    }
+    if (command.nowMs < deliveryAvailableAtMs) return failure('TRANSIT_NOT_COMPLETE')
     const inventory = updateInventoryForDelivery(current.inventory, shipment.cargo)
     if (!inventory) return failure('INSUFFICIENT_STOCK')
     const delivered: MmoommLogisticsShipment = freezeShipment({
       ...shipment,
       status: 'delivered',
+      deliveryAvailableAtMs,
       deliveredAtMs: command.nowMs
     })
     return commitTransition(

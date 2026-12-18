@@ -18,6 +18,9 @@ export const MAX_PRODUCTION_RESERVATION_WINDOW_MS = 24 * 60 * 60 * 1000
 export const MAX_PRODUCTION_PLAN_SERIALIZED_LENGTH = 60_000
 export const MAX_PRODUCTION_OPERATION_FINGERPRINT_LENGTH = 65_536
 
+/** Version of the recipe-DAG resource allocation and duration assumptions used for reservations. */
+export const MMOOMM_PRODUCTION_ASSUMPTIONS_VERSION = 1
+
 export type MmoommProductionQuantity = Readonly<{ itemId: string; unitId: string; quantity: number }>
 
 export type MmoommProductionScope = Readonly<{
@@ -49,6 +52,7 @@ export type MmoommProductionJob = MmoommProductionScope &
   Readonly<{
     jobId: string
     status: MmoommProductionJobStatus
+    assumptionsVersion: number
     plan: MmoommProductionPlan
     recipes: readonly MmoommProductionRecipeSnapshot[]
     requiredInputs: readonly MmoommProductionQuantity[]

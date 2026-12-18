@@ -1,0 +1,254 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createMmoommMarketPanel, type MmoommBrowserMarketClient, type MmoommMarketCommand } from '../marketPanel.js'
+import type { MmoommMarketPanelHandle } from '../marketPanelContracts.js'
+import type { MmoommBrowserOrganizationClient, MmoommOrganizationCommand } from '../organizationPanel.js'
+import { formatCurrencyUnits, parseCurrencyAmountToUnits } from '../marketPanelContracts.js'
+
+const organizationId = '019b0000-0000-7000-8000-000000000501'
+const marketOrderId = '019b0000-0000-7000-8000-000000000502'
+const marketCodes = ['IRON_ORE', 'HYDROGEN'] as const
+const catalog = [
+  { code: 'IRON_ORE', unitCode: 'Kg', name: { en: 'Iron ore', ru: 'Железная руда' } },
+  { code: 'HYDROGEN', unitCode: 'L', name: { en: 'Hydrogen', ru: 'Водород' } }
+]
+const envelope = (command: { operationId: string }, result: unknown) => ({
+  contractVersion: 1,
+  operationId: command.operationId,
+  status: 'completed',
+  result
+})
+
+const mounted: Array<{ container: HTMLElement; handle: MmoommMarketPanelHandle }> = []
+let operationCounter = 501
+
+const mountPanel = (locale: 'en' | 'ru' = 'en', organizationRoles: readonly ('owner' | 'manager' | 'member')[] = []) => {
+  const container = document.createElement('div')
+  document.body.append(container)
+  const commands: MmoommMarketCommand[] = []
+  const organizationCommands: MmoommOrganizationCommand[] = []
+  let accountType: 'player' | 'organization' = 'player'
+  let selectedItem = 'IRON_ORE'
+  let ownOrders: Array<{
+    orderId: string
+    side: 'buy' | 'sell'
+    quantity: number
+    remainingQuantity: number
+    limitPriceUnits: number
+  }> = []
+
+  const marketExecute = vi.fn<MmoommBrowserMarketClient['execute']>(async (command) => {
+    commands.push(command)
+    if (command.commandName === 'mmoomm.market.orderbook.snapshot') {
+      accountType = command.payload.accountType
+      selectedItem = command.payload.itemCode ?? marketCodes[0]
+      return envelope(command, {
+        marketCode: 'SOL',
+        currencyCode: 'ISK',
+        itemCode: selectedItem,
+        priceUnitsPerCurrencyUnit: 1000,
+        catalog,
+        account: { type: accountType, balanceMinorUnits: '1000000', itemQuantity: 20 },
+        bids: [{ priceUnits: 1200, quantity: 5, orderCount: 2 }],
+        asks: [{ priceUnits: 1400, quantity: 3, orderCount: 1 }],
+        ownOrders
+      })
+    }
+    if (command.commandName === 'mmoomm.market.order.place') {
+      ownOrders = [
+        {
+          orderId: marketOrderId,
+          side: command.payload.side,
+          quantity: command.payload.quantity,
+          remainingQuantity: command.payload.quantity,
+          limitPriceUnits: command.payload.limitPriceUnits
+        }
+      ]
+      return envelope(command, {
+        type: 'place',
+        operationId: command.operationId,
+        orderId: marketOrderId,
+        status: 'open',
+        filledQuantity: 0,
+        remainingQuantity: command.payload.quantity,
+        replayed: false
+      })
+    }
+    ownOrders = []
+    return envelope(command, {
+      type: 'cancel',
+      operationId: command.operationId,
+      orderId: command.payload.orderId,
+      replayed: false
+    })
+  })
+
+  const client: MmoommBrowserMarketClient = {
+    execute: marketExecute,
+    createOperationId: () => '019b0000-0000-7000-8000-' + String(operationCounter++).padStart(12, '0'),
+    dispose: vi.fn()
+  }
+  let organizationClient: MmoommBrowserOrganizationClient | null = null
+  if (organizationRoles.length > 0) {
+    organizationClient = {
+      execute: vi.fn(async (command) => {
+        organizationCommands.push(command)
+        if (command.commandName !== 'mmoomm.organization.list') return envelope(command, {})
+        return envelope(command, {
+          organizations: organizationRoles.map((role, index) => ({
+            organizationId: index === 0 ? organizationId : '019b0000-0000-7000-8000-' + String(600 + index).padStart(12, '0'),
+            name: role === 'member' ? 'Member Guild' : role === 'owner' ? 'Owner Guild' : 'Manager Guild',
+            role,
+            revision: 1
+          }))
+        })
+      }),
+      createOperationId: () => '019b0000-0000-7000-8000-' + String(operationCounter++).padStart(12, '0'),
+      dispose: vi.fn()
+    }
+  }
+
+  const handle = createMmoommMarketPanel({
+    container,
+    client,
+    ...(organizationClient ? { organizationClient } : {}),
+    locale
+  })
+  mounted.push({ container, handle })
+  return { container, handle, client, organizationClient, marketExecute, commands, organizationCommands }
+}
+
+const actionButton = (container: HTMLElement, action: string): HTMLButtonElement | null =>
+  container.querySelector<HTMLButtonElement>('[data-market-action="' + action + '"]')
+
+const waitForReady = async (container: HTMLElement, locale: 'en' | 'ru' = 'en'): Promise<void> => {
+  const ready = locale === 'ru' ? 'Данные рынка актуальны.' : 'Market data is up to date.'
+  await vi.waitFor(() => expect(container.querySelector('[role="status"]')?.textContent).toBe(ready))
+}
+
+afterEach(() => {
+  for (const item of mounted.splice(0)) {
+    item.handle.dispose()
+    item.container.remove()
+  }
+})
+
+describe('MMOOMM market panel', () => {
+  it('loads localized market data and only offers owner or manager organization accounts', async () => {
+    const panel = mountPanel('ru', ['owner', 'manager', 'member'])
+    await waitForReady(panel.container, 'ru')
+
+    expect(panel.container.querySelector('[role="region"]')?.getAttribute('aria-label')).toBe('Рынок · Солнце')
+    expect(panel.container.textContent).toContain('Железная руда')
+    expect(panel.container.textContent).toContain('Доступный баланс')
+    expect(panel.container.textContent).toContain('Заявки на покупку')
+    expect(panel.container.textContent).toContain('Заявки на продажу')
+    expect(panel.container.textContent).toContain('1,2 ISK')
+    expect(panel.container.textContent).toContain('1,4 ISK')
+    expect(panel.container.textContent).toContain('20 Kg')
+
+    const account = panel.container.querySelector<HTMLSelectElement>('select[aria-label="Счёт"]')
+    if (!account) throw new Error('Market account selector was not rendered.')
+    expect(Array.from(account.options).map((option) => option.textContent)).toEqual([
+      'Личный кошелёк и рыночный запас',
+      'Owner Guild · Владелец',
+      'Manager Guild · Управляющий'
+    ])
+    expect(Array.from(account.options).some((option) => option.textContent?.includes('Member Guild'))).toBe(false)
+    expect(panel.container.textContent).not.toContain(organizationId)
+    expect(panel.container.textContent).not.toContain(marketOrderId)
+
+    account.value = organizationId
+    account.dispatchEvent(new Event('change', { bubbles: true }))
+    await vi.waitFor(() =>
+      expect(
+        panel.commands.some(
+          (command) =>
+            command.commandName === 'mmoomm.market.orderbook.snapshot' &&
+            command.payload.accountType === 'organization' &&
+            command.payload.organizationId === organizationId
+        )
+      ).toBe(true)
+    )
+    expect(
+      panel.commands.some(
+        (command) =>
+          command.commandName === 'mmoomm.market.orderbook.snapshot' &&
+          command.payload.accountType === 'player' &&
+          'organizationId' in command.payload
+      )
+    ).toBe(false)
+  })
+
+  it('places and cancels an order with exact price units and hides protocol identifiers', async () => {
+    const panel = mountPanel()
+    await waitForReady(panel.container)
+    const account = panel.container.querySelector<HTMLSelectElement>('select[aria-label="Account"]')
+    expect(account?.value).toBe('player')
+    expect(panel.commands[0]).toMatchObject({
+      commandName: 'mmoomm.market.orderbook.snapshot',
+      payload: { accountType: 'player' }
+    })
+    expect(panel.commands[0]?.commandName === 'mmoomm.market.orderbook.snapshot' && 'organizationId' in panel.commands[0].payload).toBe(
+      false
+    )
+
+    const quantity = panel.container.querySelector<HTMLInputElement>('input[aria-label="Quantity"]')
+    const price = panel.container.querySelector<HTMLInputElement>('input[aria-label="Limit price per item"]')
+    if (!quantity || !price) throw new Error('Market order inputs were not rendered.')
+    quantity.value = '2'
+    quantity.dispatchEvent(new Event('input', { bubbles: true }))
+    price.value = '1.234'
+    price.dispatchEvent(new Event('input', { bubbles: true }))
+    expect(actionButton(panel.container, 'place')?.disabled).toBe(false)
+    expect(actionButton(panel.container, 'place')?.tagName).toBe('BUTTON')
+    expect(actionButton(panel.container, 'place')?.tabIndex).toBe(0)
+
+    price.value = '1.2345'
+    price.dispatchEvent(new Event('input', { bubbles: true }))
+    expect(actionButton(panel.container, 'place')?.disabled).toBe(true)
+    expect(panel.commands.filter((command) => command.commandName === 'mmoomm.market.order.place')).toHaveLength(0)
+
+    price.value = '1.234'
+    price.dispatchEvent(new Event('input', { bubbles: true }))
+    actionButton(panel.container, 'place')?.click()
+    await vi.waitFor(() => expect(panel.commands.some((command) => command.commandName === 'mmoomm.market.order.place')).toBe(true))
+    const placeCommand = panel.commands.find((command) => command.commandName === 'mmoomm.market.order.place')
+    expect(placeCommand).toMatchObject({
+      contractVersion: 1,
+      scope: 'runtime',
+      commandName: 'mmoomm.market.order.place',
+      payload: {
+        accountType: 'player',
+        side: 'buy',
+        itemCode: 'IRON_ORE',
+        quantity: 2,
+        limitPriceUnits: 1234
+      }
+    })
+    expect(placeCommand?.operationId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu)
+    await waitForReady(panel.container)
+    const cancel = actionButton(panel.container, 'cancel')
+    expect(cancel?.getAttribute('aria-label')).toBe('Cancel order')
+    expect(cancel?.tabIndex).toBe(0)
+    cancel?.click()
+    await vi.waitFor(() => expect(panel.commands.some((command) => command.commandName === 'mmoomm.market.order.cancel')).toBe(true))
+    expect(panel.commands.find((command) => command.commandName === 'mmoomm.market.order.cancel')).toMatchObject({
+      commandName: 'mmoomm.market.order.cancel',
+      payload: { orderId: marketOrderId }
+    })
+    await waitForReady(panel.container)
+    expect(panel.container.textContent).not.toContain(marketOrderId)
+    expect(panel.client.dispose).not.toHaveBeenCalled()
+  })
+
+  it('parses currency amounts exactly to thousandths and formats without floating point', () => {
+    expect(parseCurrencyAmountToUnits('12.345')).toBe(12_345)
+    expect(parseCurrencyAmountToUnits('12,3')).toBe(12_300)
+    expect(parseCurrencyAmountToUnits('0.001')).toBe(1)
+    expect(parseCurrencyAmountToUnits('0')).toBeNull()
+    expect(parseCurrencyAmountToUnits('1.0001')).toBeNull()
+    expect(parseCurrencyAmountToUnits('1e3')).toBeNull()
+    expect(formatCurrencyUnits('12345', 'en')).toBe('12.345')
+    expect(formatCurrencyUnits('12345', 'ru')).toBe('12,345')
+  })
+})

@@ -1,5 +1,6 @@
 export * from './geometry.d.ts';
 export * from './miningPolicy.d.ts';
+export * from './orderBookPolicy.d.ts';
 export * from './tradePolicy.d.ts';
 export * from './types.d.ts';
 /** Stable pure-policy surface consumed through the verified Node adapter. */

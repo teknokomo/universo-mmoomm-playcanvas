@@ -44,6 +44,15 @@ export type OrganizationPayloads = {
     resourceCode: string
     quantity: number
   }>
+  'mmoomm.organization.treasury.snapshot': Readonly<{ organizationId: string }>
+  'mmoomm.organization.treasury.deposit': Readonly<{ organizationId: string; amountMinorUnits: number }>
+  'mmoomm.organization.treasury.withdraw': Readonly<{ organizationId: string; amountMinorUnits: number }>
+  'mmoomm.organization.market-inventory.deposit': Readonly<{
+    organizationId: string
+    expectedRevision: number
+    resourceCode: string
+    quantity: number
+  }>
 }
 
 export type MmoommOrganizationCommandName = keyof OrganizationPayloads
@@ -81,6 +90,9 @@ export type OrganizationMutationCommand = Extract<
       | 'mmoomm.organization.member.remove'
       | 'mmoomm.organization.storage.deposit'
       | 'mmoomm.organization.storage.withdraw'
+      | 'mmoomm.organization.treasury.deposit'
+      | 'mmoomm.organization.treasury.withdraw'
+      | 'mmoomm.organization.market-inventory.deposit'
   }
 >
 
@@ -133,6 +145,13 @@ export type OrganizationView = Readonly<{
   members: readonly OrganizationMember[]
   invitations: readonly OrganizationPendingInvitation[]
 }>
+export type OrganizationTreasurySnapshot = Readonly<{
+  organizationId: string
+  currencyCode: string
+  balanceMinorUnits: string
+  canDeposit: boolean
+  canWithdraw: boolean
+}>
 export type InviteCandidate = Readonly<{ userId: string; displayName: string }>
 export type ButtonControl = Readonly<{ component: Button; element: HTMLButtonElement; listener: () => void }>
 export type MemberControls = Readonly<{
@@ -146,6 +165,8 @@ export const UUID_V7_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9
 const USER_UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu
 export const UUID_FRAGMENT = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/iu
 export const RESOURCE_CODE_PATTERN = /^[A-Z][A-Z0-9_-]{0,63}$/u
+const INTEGER_STRING_PATTERN = /^(0|[1-9][0-9]{0,18})$/u
+const MAX_SIGNED_INT64 = 9_223_372_036_854_775_807n
 const UNIT_CODE_PATTERN = /^[A-Za-z][A-Za-z0-9_-]{0,31}$/u
 export const CONTROL_CHARACTER_PATTERN = {
   test(value: string): boolean {
@@ -303,6 +324,27 @@ export const isOrganizationView = (value: unknown): value is OrganizationView =>
   if (new Set(invitations.map((invitation) => invitation.invitedUserId)).size !== invitations.length) return false
   if (new Set(items.map((item) => item.resourceCode)).size !== items.length) return false
   return true
+}
+
+export const isOrganizationTreasurySnapshot = (value: unknown): value is OrganizationTreasurySnapshot => {
+  if (
+    !isRecord(value) ||
+    !hasExactKeys(value, ['organizationId', 'currencyCode', 'balanceMinorUnits', 'canDeposit', 'canWithdraw']) ||
+    !isUuidV7(value.organizationId) ||
+    typeof value.currencyCode !== 'string' ||
+    !/^[A-Z][A-Z0-9_-]{0,15}$/u.test(value.currencyCode) ||
+    typeof value.balanceMinorUnits !== 'string' ||
+    !INTEGER_STRING_PATTERN.test(value.balanceMinorUnits) ||
+    typeof value.canDeposit !== 'boolean' ||
+    typeof value.canWithdraw !== 'boolean'
+  ) {
+    return false
+  }
+  try {
+    return BigInt(value.balanceMinorUnits) <= MAX_SIGNED_INT64
+  } catch {
+    return false
+  }
 }
 
 export const isListResult = (value: unknown): value is Readonly<{ organizations: readonly OrganizationEntry[] }> =>

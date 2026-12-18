@@ -3,6 +3,10 @@ import type { BROWSER_ADAPTER_ABI_VERSION } from '@teknokomo/platformo-react-con
 import type { MmoommBrowserUiDescriptor } from './packages/mmoomm-browser-ui/dist/types/descriptor.js'
 import type { MmoommEditorSceneMetadataProjectionInput } from './packages/contracts/dist/esm/playcanvas/mmoommRuntimeMetadata.js'
 import type {
+  createEmptyMmoommOrderBookState,
+  transitionMmoommOrderBook
+} from './packages/server-policy/dist/esm/economy/orderBookPolicy.js'
+import type {
   PlayCanvasRuntimeRoomCapabilities,
   PlayCanvasRuntimeRoomContext,
   PlayCanvasRuntimeRoomPolicy,
@@ -35,6 +39,8 @@ export interface MmoommCommandPolicy extends MmoommShipOperationsPolicy {
   readonly createMmoommLogisticsState: typeof import('./packages/server-policy/dist/esm/logisticsPolicy.js').createMmoommLogisticsState
   readonly transitionMmoommLogisticsShipment: typeof import('./packages/server-policy/dist/esm/logisticsPolicy.js').transitionMmoommLogisticsShipment
   readonly parseMmoommLogisticsState: typeof import('./packages/server-policy/dist/esm/logisticsPolicy.js').mmoommLogisticsStateSchema.safeParse
+  readonly createEmptyMmoommOrderBookState: typeof createEmptyMmoommOrderBookState
+  readonly transitionMmoommOrderBook: typeof transitionMmoommOrderBook
   readonly scanMmoommExploration: typeof import('./packages/server-policy/dist/esm/explorationController.js').scanMmoommExploration
 }
 
