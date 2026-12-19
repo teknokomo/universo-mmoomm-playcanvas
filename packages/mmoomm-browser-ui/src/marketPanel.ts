@@ -553,7 +553,6 @@ export const createMmoommMarketPanel = (options: MmoommMarketPanelOptions) => {
 
   const onAccountChange = (): void => {
     if (accountSelect.value === 'player') organizationSelectionUnavailable = false
-    selectedItemCode = ''
     void refresh()
   }
   const onItemChange = (): void => {

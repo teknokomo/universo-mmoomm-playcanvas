@@ -179,6 +179,32 @@ describe('MMOOMM market panel', () => {
     ).toBe(false)
   })
 
+  it('preserves the selected market item when switching accounts', async () => {
+    const panel = mountPanel('en', ['owner'])
+    await waitForReady(panel.container)
+
+    const account = panel.container.querySelector<HTMLSelectElement>('select[aria-label="Account"]')
+    const item = panel.container.querySelector<HTMLSelectElement>('select[aria-label="Item"]')
+    if (!account || !item) throw new Error('Market selectors were not rendered.')
+
+    item.value = 'HYDROGEN'
+    item.dispatchEvent(new Event('change', { bubbles: true }))
+    await vi.waitFor(() => {
+      const latestSnapshot = panel.commands.filter((command) => command.commandName === 'mmoomm.market.orderbook.snapshot').slice(-1)[0]
+      expect(latestSnapshot).toMatchObject({ payload: { accountType: 'player', itemCode: 'HYDROGEN' } })
+    })
+
+    account.value = organizationId
+    account.dispatchEvent(new Event('change', { bubbles: true }))
+    await vi.waitFor(() => {
+      const latestSnapshot = panel.commands.filter((command) => command.commandName === 'mmoomm.market.orderbook.snapshot').slice(-1)[0]
+      expect(latestSnapshot).toMatchObject({
+        payload: { accountType: 'organization', organizationId, itemCode: 'HYDROGEN' }
+      })
+    })
+    expect(item.value).toBe('HYDROGEN')
+  })
+
   it('places and cancels an order with exact price units and hides protocol identifiers', async () => {
     const panel = mountPanel()
     await waitForReady(panel.container)
