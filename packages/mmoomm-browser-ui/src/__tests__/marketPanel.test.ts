@@ -241,6 +241,27 @@ describe('MMOOMM market panel', () => {
     expect(panel.client.dispose).not.toHaveBeenCalled()
   })
 
+  it('places an order when the PCUI button is activated with Enter', async () => {
+    const panel = mountPanel()
+    await waitForReady(panel.container)
+
+    const quantity = panel.container.querySelector<HTMLInputElement>('input[aria-label="Quantity"]')
+    const price = panel.container.querySelector<HTMLInputElement>('input[aria-label="Limit price per item"]')
+    const placeButton = actionButton(panel.container, 'place')
+    if (!quantity || !price || !placeButton) throw new Error('Market order controls were not rendered.')
+
+    quantity.value = '2'
+    quantity.dispatchEvent(new Event('input', { bubbles: true }))
+    price.value = '1.234'
+    price.dispatchEvent(new Event('input', { bubbles: true }))
+    placeButton.focus()
+    expect(document.activeElement).toBe(placeButton)
+    placeButton.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+
+    await vi.waitFor(() => expect(panel.commands.some((command) => command.commandName === 'mmoomm.market.order.place')).toBe(true))
+    expect(panel.commands.filter((command) => command.commandName === 'mmoomm.market.order.place')).toHaveLength(1)
+  })
+
   it('parses currency amounts exactly to thousandths and formats without floating point', () => {
     expect(parseCurrencyAmountToUnits('12.345')).toBe(12_345)
     expect(parseCurrencyAmountToUnits('12,3')).toBe(12_300)

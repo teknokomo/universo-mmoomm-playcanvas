@@ -412,6 +412,50 @@ describe('MMOOMM organization panel', () => {
     expect(memberPanel.container.textContent).not.toContain(organizationId)
   })
 
+  it('requires operation-specific acknowledgement for treasury and market inventory mutations', async () => {
+    const treasuryPanel = mountPanel()
+    await waitForReady(treasuryPanel.container)
+    const treasuryAmount = treasuryPanel.container.querySelector<HTMLInputElement>('input[aria-label="Amount"]')
+    if (!treasuryAmount) throw new Error('The organization treasury amount control was not rendered.')
+    treasuryAmount.value = '1'
+    treasuryAmount.dispatchEvent(new Event('input', { bubbles: true }))
+    treasuryPanel.execute.mockImplementationOnce(async (command) =>
+      envelope(command, {
+        organizationId,
+        revision: 5,
+        currencyCode: 'ISK',
+        movement: 'deposit',
+        amountMinorUnits: '999',
+        balanceMinorUnits: '6000',
+        playerWalletBalanceMinorUnits: '1000',
+        operationId: command.operationId
+      })
+    )
+    actionButton(treasuryPanel.container, 'treasury-deposit')?.click()
+    await vi.waitFor(() => expect(actionButton(treasuryPanel.container, 'retry-update')?.hidden).toBe(false))
+
+    const inventoryPanel = mountPanel()
+    await waitForReady(inventoryPanel.container)
+    const item = inventoryPanel.container.querySelector<HTMLSelectElement>('select[aria-label="Stored item"]')
+    const quantity = inventoryPanel.container.querySelector<HTMLInputElement>('input[aria-label="Quantity to transfer"]')
+    if (!item || !quantity) throw new Error('The organization market inventory controls were not rendered.')
+    item.value = 'IRON_ORE'
+    item.dispatchEvent(new Event('change', { bubbles: true }))
+    quantity.value = '2'
+    quantity.dispatchEvent(new Event('input', { bubbles: true }))
+    inventoryPanel.execute.mockImplementationOnce(async (command) =>
+      envelope(command, {
+        organizationId,
+        revision: 5,
+        organizationRevision: 5,
+        resourceCode: 'WRONG_RESOURCE',
+        quantity: 2
+      })
+    )
+    actionButton(inventoryPanel.container, 'market-inventory-deposit')?.click()
+    await vi.waitFor(() => expect(actionButton(inventoryPanel.container, 'retry-update')?.hidden).toBe(false))
+  })
+
   it('validates organization creation and reports malformed host snapshots without exposing the response', async () => {
     const panel = mountPanel()
     await waitForReady(panel.container)

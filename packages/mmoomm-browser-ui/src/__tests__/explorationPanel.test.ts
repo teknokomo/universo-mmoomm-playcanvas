@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createMmoommExplorationPanel, type MmoommExplorationClient } from '../explorationPanel.js'
+import { createMmoommExplorationPanel, type MmoommExplorationClient, type MmoommExplorationDiscovery } from '../explorationPanel.js'
 
 const operationIds = [
   '018f0000-0000-7000-8000-000000000001',
@@ -71,6 +71,47 @@ describe('MMOOMM exploration panel', () => {
     container.querySelector<HTMLButtonElement>('.pcui-button')?.click()
     await flushUi()
     expect(container.textContent).toContain('Возьмите управление кораблём перед сканированием.')
+
+    handle.dispose()
+  })
+
+  it('reloads the journal when a scan completes during the initial journal request', async () => {
+    let resolveInitialJournal: ((entries: readonly MmoommExplorationDiscovery[]) => void) | undefined
+    const discovery = {
+      name: { en: 'New Discovery', ru: 'Новое открытие' },
+      rewardExperience: 12,
+      occurredAtMs: 1_796_487_600_123
+    }
+    const loadJournal = vi
+      .fn<MmoommExplorationClient['loadJournal']>()
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveInitialJournal = resolve
+          })
+      )
+      .mockResolvedValueOnce([discovery])
+    const client: MmoommExplorationClient = {
+      scan: vi.fn().mockResolvedValue({ status: 'discovered', name: discovery.name, rewardExperience: discovery.rewardExperience }),
+      loadJournal,
+      createOperationId: vi
+        .fn()
+        .mockReturnValueOnce(operationIds[0])
+        .mockReturnValueOnce(operationIds[1])
+        .mockReturnValueOnce(operationIds[2])
+    }
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const handle = createMmoommExplorationPanel({ container, client, locale: 'en' })
+    const scanButton = [...container.querySelectorAll<HTMLButtonElement>('.pcui-button')].find((button) =>
+      button.textContent?.includes('Scan')
+    )
+    scanButton?.click()
+
+    await vi.waitFor(() => expect(client.scan).toHaveBeenCalledTimes(1))
+    resolveInitialJournal?.([])
+    await vi.waitFor(() => expect(loadJournal).toHaveBeenCalledTimes(2))
+    await vi.waitFor(() => expect(container.textContent).toContain('New Discovery'))
 
     handle.dispose()
   })

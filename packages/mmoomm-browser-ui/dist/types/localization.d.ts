@@ -49,6 +49,7 @@ declare const UI_TEXT: {
         readonly factoryComplete: "Factory operation completed.";
         readonly factoryUnavailable: "Factory data is unavailable. Refresh and try again.";
         readonly factoryOperationFailed: "The factory operation could not be confirmed. Refresh before retrying.";
+        readonly factoryOperationRejected: "The server rejected the factory operation. Refresh before continuing.";
         readonly factoryStatusConfigured: "configured";
         readonly factoryStatusRunning: "running";
         readonly factoryStatusPaused: "paused";
@@ -427,6 +428,7 @@ declare const UI_TEXT: {
         readonly factoryComplete: "Операция фабрики выполнена.";
         readonly factoryUnavailable: "Данные фабрик недоступны. Обновите их и повторите попытку.";
         readonly factoryOperationFailed: "Не удалось подтвердить операцию. Обновите данные перед повтором.";
+        readonly factoryOperationRejected: "Сервер отклонил операцию фабрики. Обновите данные, чтобы продолжить.";
         readonly factoryStatusConfigured: "настроена";
         readonly factoryStatusRunning: "работает";
         readonly factoryStatusPaused: "приостановлена";

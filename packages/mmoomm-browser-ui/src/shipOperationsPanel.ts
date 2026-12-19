@@ -540,7 +540,9 @@ export const createMmoommShipOperationsPanel = (options: {
         select.append(option)
       }
       const fittingEntry = snapshot.fitting.find((entry) => entry.slotCode === slot.code)
-      const selectedItemCode = previousAssignments.get(slot.code) ?? fittingEntry?.itemCode ?? null
+      const selectedItemCode = previousAssignments.has(slot.code)
+        ? previousAssignments.get(slot.code) ?? null
+        : fittingEntry?.itemCode ?? null
       select.value = selectedItemCode ?? ''
       select.disabled = busy
       slotSelects.set(slot.code, select)

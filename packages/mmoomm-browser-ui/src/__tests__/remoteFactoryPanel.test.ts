@@ -149,6 +149,20 @@ describe('MMOOMM remote factory panel', () => {
     ruContainer.remove()
   })
 
+  it('does not report an explicitly rejected operation as complete after a fresh snapshot', async () => {
+    execute.mockResolvedValueOnce({ status: 'failed', code: 'FACTORY_REVISION_CONFLICT' })
+    container.querySelector<HTMLButtonElement>('.mmoomm-browser-ui__remote-factory-site button')?.click()
+
+    await vi.waitFor(() =>
+      expect(container.querySelector('.mmoomm-browser-ui__remote-factories > p')?.textContent).toBe(
+        'The server rejected the factory operation. Refresh before continuing.'
+      )
+    )
+    expect(execute).toHaveBeenCalledTimes(2)
+    expect(container.querySelector<HTMLButtonElement>('.mmoomm-browser-ui__remote-factory-site button')?.disabled).toBe(true)
+    expect(container.textContent).not.toContain('Factory operation completed.')
+  })
+
   it('requires a fresh snapshot after an unconfirmed operation before enabling mutations again', async () => {
     execute.mockImplementation(async (command: RemoteFactoryCommand) => {
       if (command.commandName === 'mmoomm.remote-factory.snapshot' || command.commandName === 'mmoomm.remote-factory.initialize')

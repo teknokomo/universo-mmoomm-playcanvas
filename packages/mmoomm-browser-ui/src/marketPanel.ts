@@ -22,7 +22,7 @@ import {
 type ButtonHandle = Readonly<{
   component: Button
   element: HTMLButtonElement
-  listener: () => void
+  unbind: () => void
 }>
 type OrganizationChoice = Readonly<{ organizationId: string; name: string; role: 'owner' | 'manager' }>
 type SelectedAccount = Readonly<{ accountType: 'player' }> | Readonly<{ accountType: 'organization'; organizationId: string }>
@@ -189,15 +189,15 @@ export const createMmoommMarketPanel = (options: MmoommMarketPanelOptions) => {
           .catch(() => setStatus('marketUnavailable', 'error'))
       }
     }
-    element.addEventListener('click', listener)
-    collection.push({ component, element, listener })
+    const handle = component.on('click', listener)
+    collection.push({ component, element, unbind: () => handle.unbind() })
     parent.appendChild(element)
     return element
   }
 
   const cleanupButtons = (collection: ButtonHandle[]): void => {
     for (const button of collection.splice(0).reverse()) {
-      button.element.removeEventListener('click', button.listener)
+      button.unbind()
       button.component.destroy()
     }
   }

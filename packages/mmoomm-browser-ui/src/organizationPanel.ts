@@ -1002,8 +1002,10 @@ export const createMmoommOrganizationPanel = (options: {
         result.resourceCode === command.payload.resourceCode &&
         result.quantity === command.payload.quantity &&
         isRevision(result.organizationRevision)
+      const requiresSpecificAcknowledgement = treasuryMutation || command.commandName === 'mmoomm.organization.market-inventory.deposit'
+      const genericRevisionAcknowledged = !requiresSpecificAcknowledgement && result !== null && isRevision(result.revision)
       const acknowledged =
-        result !== null && organizationMatches && (treasuryAcknowledged || marketInventoryAcknowledged || isRevision(result.revision))
+        result !== null && organizationMatches && (treasuryAcknowledged || marketInventoryAcknowledged || genericRevisionAcknowledged)
       if (!acknowledged) {
         uncertainCommand = command
         uncertainOrganizationId = preferredOrganizationId

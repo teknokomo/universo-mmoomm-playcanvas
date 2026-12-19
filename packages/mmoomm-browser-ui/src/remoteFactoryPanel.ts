@@ -146,6 +146,11 @@ const isShipInventoryItem = (value: unknown): value is ShipInventoryItem =>
   isName(value.name) &&
   isCount(value.quantity)
 const unwrap = (value: unknown): unknown => (isRecord(value) && isRecord(value.result) ? value.result : value)
+const isExplicitFailure = (value: unknown): boolean => {
+  if (!isRecord(value)) return false
+  if (value.status === 'failed') return true
+  return isRecord(value.result) && value.result.status === 'failed'
+}
 const readSnapshot = (value: unknown): Snapshot | null => {
   const data = unwrap(value)
   if (
@@ -422,6 +427,11 @@ export const createMmoommRemoteFactoryPanel = (options: {
         type === 'initialize' ? payload : { ...payload, type }
       )
       if (disposed) return
+      if (isExplicitFailure(result)) {
+        requiresRefresh = true
+        status.textContent = copy(locale, 'factoryOperationRejected')
+        return
+      }
       const snapshot = readSnapshot(result)
       if (snapshot) render(snapshot)
       else await loadAfterOperation()
