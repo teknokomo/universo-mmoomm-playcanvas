@@ -2,7 +2,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createMmoommMarketPanel, type MmoommBrowserMarketClient, type MmoommMarketCommand } from '../marketPanel.js'
 import type { MmoommMarketPanelHandle } from '../marketPanelContracts.js'
 import type { MmoommBrowserOrganizationClient, MmoommOrganizationCommand } from '../organizationPanel.js'
-import { formatCurrencyUnits, parseCurrencyAmountToUnits } from '../marketPanelContracts.js'
+import {
+  formatCurrencyUnits,
+  isMarketMutationResult,
+  parseCurrencyAmountToUnits,
+  type MarketMutationCommand
+} from '../marketPanelContracts.js'
 
 const organizationId = '019b0000-0000-7000-8000-000000000501'
 const marketOrderId = '019b0000-0000-7000-8000-000000000502'
@@ -70,7 +75,8 @@ const mountPanel = (locale: 'en' | 'ru' = 'en', organizationRoles: readonly ('ow
         status: 'open',
         filledQuantity: 0,
         remainingQuantity: command.payload.quantity,
-        replayed: false
+        fills: [],
+        releasedMoneyUnits: 0
       })
     }
     ownOrders = []
@@ -78,7 +84,10 @@ const mountPanel = (locale: 'en' | 'ru' = 'en', organizationRoles: readonly ('ow
       type: 'cancel',
       operationId: command.operationId,
       orderId: command.payload.orderId,
-      replayed: false
+      side: 'buy',
+      cancelledQuantity: 2,
+      releasedMoneyUnits: 2,
+      releasedItemQuantity: 0
     })
   })
 
@@ -133,6 +142,56 @@ afterEach(() => {
 })
 
 describe('MMOOMM market panel', () => {
+  it('validates fills against the submitted side, limit price, and escrow refund', () => {
+    const operationId = '019b0000-0000-7000-8000-000000000503'
+    const restingOrderId = '019b0000-0000-7000-8000-000000000504'
+    const buyCommand: MarketMutationCommand = {
+      contractVersion: 1,
+      operationId,
+      scope: 'runtime',
+      commandName: 'mmoomm.market.order.place',
+      payload: { accountType: 'player', side: 'buy', itemCode: 'IRON_ORE', quantity: 2, limitPriceUnits: 1_000 }
+    }
+    const makePlaceResult = (overrides: Record<string, unknown> = {}) => ({
+      type: 'place',
+      operationId,
+      orderId: marketOrderId,
+      status: 'partially_filled',
+      filledQuantity: 1,
+      remainingQuantity: 1,
+      fills: [{ restingOrderId, quantity: 1, priceUnits: 900, totalPriceUnits: 900 }],
+      releasedMoneyUnits: 100,
+      ...overrides
+    })
+
+    expect(isMarketMutationResult(makePlaceResult(), buyCommand)).toBe(true)
+    expect(
+      isMarketMutationResult(
+        makePlaceResult({ fills: [{ restingOrderId, quantity: 1, priceUnits: 1_001, totalPriceUnits: 1_001 }] }),
+        buyCommand
+      )
+    ).toBe(false)
+    expect(isMarketMutationResult(makePlaceResult({ releasedMoneyUnits: 99 }), buyCommand)).toBe(false)
+
+    const sellCommand: MarketMutationCommand = {
+      ...buyCommand,
+      payload: { ...buyCommand.payload, side: 'sell', limitPriceUnits: 900 }
+    }
+    expect(
+      isMarketMutationResult(
+        makePlaceResult({ fills: [{ restingOrderId, quantity: 1, priceUnits: 950, totalPriceUnits: 950 }], releasedMoneyUnits: 0 }),
+        sellCommand
+      )
+    ).toBe(true)
+    expect(
+      isMarketMutationResult(
+        makePlaceResult({ fills: [{ restingOrderId, quantity: 1, priceUnits: 899, totalPriceUnits: 899 }], releasedMoneyUnits: 0 }),
+        sellCommand
+      )
+    ).toBe(false)
+    expect(isMarketMutationResult(makePlaceResult({ releasedMoneyUnits: 1 }), sellCommand)).toBe(false)
+  })
+
   it('loads localized market data and only offers owner or manager organization accounts', async () => {
     const panel = mountPanel('ru', ['owner', 'manager', 'member'])
     await waitForReady(panel.container, 'ru')

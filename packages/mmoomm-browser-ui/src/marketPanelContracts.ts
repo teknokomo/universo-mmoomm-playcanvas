@@ -133,6 +133,25 @@ const isOwnOrder = (value: unknown): value is MarketOwnOrder =>
   Number.isSafeInteger(value.limitPriceUnits) &&
   (value.limitPriceUnits as number) > 0
 
+const isNonnegativeSafeInteger = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0
+
+const isPositiveSafeInteger = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) > 0
+
+const isOrderBookFill = (value: unknown): boolean => {
+  if (
+    !isRecord(value) ||
+    !hasExactKeys(value, ['restingOrderId', 'quantity', 'priceUnits', 'totalPriceUnits']) ||
+    !isUuidV7(value.restingOrderId) ||
+    !isPositiveSafeInteger(value.quantity) ||
+    !isPositiveSafeInteger(value.priceUnits) ||
+    !isPositiveSafeInteger(value.totalPriceUnits)
+  ) {
+    return false
+  }
+  const total = value.quantity * value.priceUnits
+  return Number.isSafeInteger(total) && total === value.totalPriceUnits
+}
+
 const isBalanceMinorUnits = (value: unknown): value is string => {
   if (typeof value !== 'string' || !INTEGER_STRING_PATTERN.test(value)) return false
   try {
@@ -190,20 +209,71 @@ export const isMarketSnapshot = (value: unknown): value is MarketSnapshot => {
 }
 
 export const isMarketMutationResult = (value: unknown, command: MarketMutationCommand): boolean => {
-  if (!isRecord(value) || !isUuidV7(value.orderId) || typeof value.replayed !== 'boolean') return false
-  if (typeof value.operationId === 'string' && value.operationId !== command.operationId) return false
+  if (
+    !isRecord(value) ||
+    !isUuidV7(value.operationId) ||
+    value.operationId !== command.operationId ||
+    !isUuidV7(value.orderId) ||
+    ('replayed' in value && typeof value.replayed !== 'boolean')
+  ) {
+    return false
+  }
   if (command.commandName === 'mmoomm.market.order.cancel') {
-    return value.orderId === command.payload.orderId && (value.type === 'cancel' || value.status === 'cancelled')
+    if (
+      value.type !== 'cancel' ||
+      value.orderId !== command.payload.orderId ||
+      (value.side !== 'buy' && value.side !== 'sell') ||
+      !isPositiveSafeInteger(value.cancelledQuantity) ||
+      !isNonnegativeSafeInteger(value.releasedMoneyUnits) ||
+      !isNonnegativeSafeInteger(value.releasedItemQuantity)
+    ) {
+      return false
+    }
+    return (
+      (value.side !== 'buy' || (value.releasedItemQuantity === 0 && value.releasedMoneyUnits > 0)) &&
+      (value.side !== 'sell' || (value.releasedMoneyUnits === 0 && value.releasedItemQuantity === value.cancelledQuantity))
+    )
   }
   const placeStatus = value.status === 'open' || value.status === 'partially_filled' || value.status === 'filled'
+  if (
+    value.type !== 'place' ||
+    !isNonnegativeSafeInteger(value.filledQuantity) ||
+    !isNonnegativeSafeInteger(value.remainingQuantity) ||
+    !Array.isArray(value.fills) ||
+    value.fills.length > 256 ||
+    !value.fills.every(isOrderBookFill) ||
+    !isNonnegativeSafeInteger(value.releasedMoneyUnits)
+  ) {
+    return false
+  }
+  const { side, quantity, limitPriceUnits } = command.payload
+  if ((side !== 'buy' && side !== 'sell') || !isPositiveSafeInteger(quantity) || !isPositiveSafeInteger(limitPriceUnits)) {
+    return false
+  }
+  let filledByRows = 0
+  let expectedReleasedMoneyUnits = 0
+  for (const fill of value.fills as Array<{ quantity: number; priceUnits: number }>) {
+    const nextFilledQuantity = filledByRows + fill.quantity
+    if (!Number.isSafeInteger(nextFilledQuantity)) return false
+    filledByRows = nextFilledQuantity
+    if (side === 'buy') {
+      if (fill.priceUnits > limitPriceUnits) return false
+      const refundUnits = fill.quantity * (limitPriceUnits - fill.priceUnits)
+      const nextReleasedMoneyUnits = expectedReleasedMoneyUnits + refundUnits
+      if (!Number.isSafeInteger(refundUnits) || !Number.isSafeInteger(nextReleasedMoneyUnits)) return false
+      expectedReleasedMoneyUnits = nextReleasedMoneyUnits
+    } else if (fill.priceUnits < limitPriceUnits) {
+      return false
+    }
+  }
   return (
-    value.type === 'place' &&
     placeStatus &&
-    Number.isSafeInteger(value.filledQuantity) &&
-    (value.filledQuantity as number) >= 0 &&
-    Number.isSafeInteger(value.remainingQuantity) &&
-    (value.remainingQuantity as number) >= 0 &&
-    (value.filledQuantity as number) + (value.remainingQuantity as number) === command.payload.quantity
+    filledByRows === value.filledQuantity &&
+    (value.filledQuantity as number) + (value.remainingQuantity as number) === quantity &&
+    value.releasedMoneyUnits === expectedReleasedMoneyUnits &&
+    (value.status !== 'open' || (value.filledQuantity === 0 && value.remainingQuantity > 0)) &&
+    (value.status !== 'partially_filled' || (value.filledQuantity > 0 && value.remainingQuantity > 0)) &&
+    (value.status !== 'filled' || value.remainingQuantity === 0)
   )
 }
 
