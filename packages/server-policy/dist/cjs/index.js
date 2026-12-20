@@ -26,6 +26,7 @@ __exportStar(require("./remoteFactoryPolicy"), exports);
 __exportStar(require("./roomPolicy"), exports);
 __exportStar(require("./logisticsPolicy"), exports);
 __exportStar(require("./onboardingPolicy"), exports);
+__exportStar(require("./pilotPreferencesTransfer"), exports);
 __exportStar(require("./organizationPolicy"), exports);
 __exportStar(require("./pilotSkillsPolicy"), exports);
 __exportStar(require("./structurePlacementPolicy"), exports);

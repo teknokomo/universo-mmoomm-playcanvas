@@ -10,6 +10,7 @@ export * from './remoteFactoryPolicy.js';
 export * from './roomPolicy.js';
 export * from './logisticsPolicy.js';
 export * from './onboardingPolicy.js';
+export * from './pilotPreferencesTransfer.js';
 export * from './organizationPolicy.js';
 export * from './pilotSkillsPolicy.js';
 export * from './structurePlacementPolicy.js';

@@ -10,6 +10,7 @@ export * from './remoteFactoryPolicy.d.ts';
 export * from './roomPolicy.d.ts';
 export * from './logisticsPolicy.d.ts';
 export * from './onboardingPolicy.d.ts';
+export * from './pilotPreferencesTransfer.d.ts';
 export * from './organizationPolicy.d.ts';
 export * from './pilotSkillsPolicy.d.ts';
 export * from './structurePlacementPolicy.d.ts';
