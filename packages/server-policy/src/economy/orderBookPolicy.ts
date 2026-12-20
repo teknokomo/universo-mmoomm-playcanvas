@@ -80,7 +80,20 @@ const commandResultSchema = z.discriminatedUnion('type', [
       fills: z.array(fillSchema).max(MAX_MMOOMM_ORDER_BOOK_FILLS_PER_COMMAND),
       releasedMoneyUnits: safeIntegerSchema
     })
-    .strict(),
+    .strict()
+    .superRefine((result, context) => {
+      const fillTotal = result.fills.reduce((total, fill) => total + fill.quantity, 0)
+      if (!Number.isSafeInteger(fillTotal) || fillTotal !== result.filledQuantity) {
+        context.addIssue({ code: 'custom', path: ['filledQuantity'], message: 'Filled quantity must equal the fill quantities' })
+      }
+      if (
+        (result.status === 'filled' && (result.filledQuantity === 0 || result.remainingQuantity !== 0)) ||
+        (result.status === 'open' && (result.filledQuantity !== 0 || result.remainingQuantity === 0)) ||
+        (result.status === 'partially_filled' && (result.filledQuantity === 0 || result.remainingQuantity === 0))
+      ) {
+        context.addIssue({ code: 'custom', path: ['status'], message: 'Place result status does not match its quantities' })
+      }
+    }),
   z
     .object({
       type: z.literal('cancel'),
@@ -92,6 +105,18 @@ const commandResultSchema = z.discriminatedUnion('type', [
       releasedItemQuantity: safeIntegerSchema
     })
     .strict()
+    .superRefine((result, context) => {
+      if ((result.side === 'buy' && result.releasedItemQuantity !== 0) || (result.side === 'sell' && result.releasedMoneyUnits !== 0)) {
+        context.addIssue({ code: 'custom', path: ['side'], message: 'Released escrow does not match order side' })
+      }
+      if (result.side === 'sell' && result.releasedItemQuantity !== result.cancelledQuantity) {
+        context.addIssue({
+          code: 'custom',
+          path: ['releasedItemQuantity'],
+          message: 'Cancelled sell quantity must equal released item quantity'
+        })
+      }
+    })
 ])
 
 const orderSchema = z

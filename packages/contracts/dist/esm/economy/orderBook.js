@@ -67,7 +67,7 @@ export const mmoommOrderBookPlaceResultSchema = z
     if (!Number.isSafeInteger(fillTotal) || fillTotal !== result.filledQuantity) {
         context.addIssue({ code: 'custom', path: ['filledQuantity'], message: 'Filled quantity must equal the fill quantities' });
     }
-    if ((result.status === 'filled' && result.remainingQuantity !== 0) ||
+    if ((result.status === 'filled' && (result.filledQuantity === 0 || result.remainingQuantity !== 0)) ||
         (result.status === 'open' && (result.filledQuantity !== 0 || result.remainingQuantity === 0)) ||
         (result.status === 'partially_filled' && (result.filledQuantity === 0 || result.remainingQuantity === 0))) {
         context.addIssue({ code: 'custom', path: ['status'], message: 'Place result status does not match its quantities' });
@@ -87,6 +87,13 @@ export const mmoommOrderBookCancelResultSchema = z
     .superRefine((result, context) => {
     if ((result.side === 'buy' && result.releasedItemQuantity !== 0) || (result.side === 'sell' && result.releasedMoneyUnits !== 0)) {
         context.addIssue({ code: 'custom', path: ['side'], message: 'Released escrow does not match order side' });
+    }
+    if (result.side === 'sell' && result.releasedItemQuantity !== result.cancelledQuantity) {
+        context.addIssue({
+            code: 'custom',
+            path: ['releasedItemQuantity'],
+            message: 'Cancelled sell quantity must equal released item quantity'
+        });
     }
 });
 export const mmoommOrderBookCommandResultSchema = z.discriminatedUnion('type', [

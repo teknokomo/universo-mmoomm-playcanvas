@@ -526,4 +526,62 @@ describe('MMOOMM order-book policy', () => {
     expect(afterWindowBoundary.state.operations.at(-1)?.operationId).toBe(uuid7(5_000))
     expect(afterWindowBoundary.hostCommands[0]?.expectedRevision).toBe(MAX_MMOOMM_ORDER_BOOK_OPERATIONS)
   })
+
+  it('rejects persisted operation results with contradictory fill or sell-release quantities', () => {
+    const invalidResults = [
+      {
+        type: 'place',
+        operationId: uuid7(6_001),
+        orderId: uuid7(6_002),
+        status: 'filled',
+        filledQuantity: 0,
+        remainingQuantity: 0,
+        fills: [],
+        releasedMoneyUnits: 0
+      },
+      {
+        type: 'cancel',
+        operationId: uuid7(6_003),
+        orderId: uuid7(6_004),
+        side: 'sell',
+        cancelledQuantity: 2,
+        releasedMoneyUnits: 0,
+        releasedItemQuantity: 1
+      }
+    ]
+
+    for (const [index, result] of invalidResults.entries()) {
+      const operationId = index === 0 ? uuid7(6_001) : uuid7(6_003)
+      const state = {
+        ...createEmptyMmoommOrderBookState('market:sol:CR'),
+        revision: 1,
+        lastTransitionAtMs: 1,
+        operations: [
+          {
+            operationId,
+            accountScope: { kind: 'player' as const, key: 'buyer:one' },
+            fingerprint: 'invalid-result',
+            result,
+            occurredAtMs: 1,
+            revision: 1
+          }
+        ]
+      }
+
+      expect(
+        transitionMmoommOrderBook({
+          state,
+          command: {
+            type: 'place',
+            operationId: uuid7(6_010 + index),
+            side: 'buy',
+            itemCode: 'ORE',
+            quantity: 1,
+            limitPriceUnits: 1
+          },
+          trusted: trusted('buyer:one', 2, { newOrderId: uuid7(6_020 + index), availableMoneyUnits: 1 })
+        })
+      ).toMatchObject({ ok: false, code: 'INVALID_STATE' })
+    }
+  })
 })

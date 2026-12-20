@@ -98,4 +98,61 @@ describe('MMOOMM order-book contracts', () => {
     ).toBe(false)
     expect(mmoommOrderBookCommandResultSchema.safeParse({ ...result, nowMs: 1_000 }).success).toBe(false)
   })
+
+  it('rejects completed placements without fills and sell cancellations without full item release', () => {
+    expect(
+      mmoommOrderBookCommandResultSchema.safeParse({
+        type: 'place',
+        operationId: uuid7,
+        orderId: '01900000-0000-7000-8000-000000000002',
+        status: 'filled',
+        filledQuantity: 1,
+        remainingQuantity: 0,
+        fills: [
+          {
+            restingOrderId: '01900000-0000-7000-8000-000000000003',
+            quantity: 1,
+            priceUnits: 5,
+            totalPriceUnits: 5
+          }
+        ],
+        releasedMoneyUnits: 0
+      }).success
+    ).toBe(true)
+    expect(
+      mmoommOrderBookCommandResultSchema.safeParse({
+        type: 'place',
+        operationId: uuid7,
+        orderId: '01900000-0000-7000-8000-000000000002',
+        status: 'filled',
+        filledQuantity: 0,
+        remainingQuantity: 0,
+        fills: [],
+        releasedMoneyUnits: 0
+      }).success
+    ).toBe(false)
+
+    expect(
+      mmoommOrderBookCommandResultSchema.safeParse({
+        type: 'cancel',
+        operationId: uuid7,
+        orderId: '01900000-0000-7000-8000-000000000004',
+        side: 'sell',
+        cancelledQuantity: 3,
+        releasedMoneyUnits: 0,
+        releasedItemQuantity: 3
+      }).success
+    ).toBe(true)
+    expect(
+      mmoommOrderBookCommandResultSchema.safeParse({
+        type: 'cancel',
+        operationId: uuid7,
+        orderId: '01900000-0000-7000-8000-000000000005',
+        side: 'sell',
+        cancelledQuantity: 3,
+        releasedMoneyUnits: 0,
+        releasedItemQuantity: 2
+      }).success
+    ).toBe(false)
+  })
 })
