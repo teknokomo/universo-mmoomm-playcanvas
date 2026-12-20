@@ -313,6 +313,10 @@ export const createMarketCommand = <Name extends MmoommMarketCommandName>(
 export const unwrapMarketCommandResult = (value: unknown, operationId: string): Record<string, unknown> | null =>
   unwrapCompletedResult(value, operationId)
 
+/** A 4xx HTTP response is a definitive refusal; transport and server failures remain uncertain. */
+export const isDefinitiveMarketHttpRejection = (value: unknown): boolean =>
+  isRecord(value) && typeof value.status === 'number' && Number.isInteger(value.status) && value.status >= 400 && value.status < 500
+
 export const loadMarketOrganizationChoices = async (
   client: MmoommBrowserOrganizationClient,
   createOperationId: () => string

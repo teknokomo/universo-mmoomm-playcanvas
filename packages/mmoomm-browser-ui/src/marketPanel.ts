@@ -4,6 +4,7 @@ import { createElement, type MmoommBrowserOrganizationClient } from './organizat
 import {
   createMarketCommand,
   formatCurrencyUnits,
+  isDefinitiveMarketHttpRejection,
   isMarketMutationResult,
   isMarketSnapshot,
   loadMarketOrganizationChoices,
@@ -153,6 +154,7 @@ export const createMmoommMarketPanel = (options: MmoommMarketPanelOptions) => {
   let busy = false
   let requiresRefresh = false
   let selectedItemCode = ''
+  let catalog: readonly MarketCatalogEntry[] = []
   let snapshot: MarketSnapshot | null = null
   let organizationChoices: readonly OrganizationChoice[] = []
   let organizationChoicesUnavailable = false
@@ -254,7 +256,7 @@ export const createMmoommMarketPanel = (options: MmoommMarketPanelOptions) => {
     retryButton.hidden = uncertainCommand === null
     retryButton.disabled = busy || uncertainCommand === null
     accountSelect.disabled = selectionLocked || (organizationChoices.length === 0 && !organizationClient)
-    itemSelect.disabled = selectionLocked || !snapshot || snapshot.catalog.length === 0
+    itemSelect.disabled = selectionLocked || catalog.length === 0
     sideSelect.disabled = locked || !snapshot
     quantityInput.disabled = locked || !snapshot
     priceInput.disabled = locked || !snapshot
@@ -386,9 +388,10 @@ export const createMmoommMarketPanel = (options: MmoommMarketPanelOptions) => {
   const renderSnapshot = (next: MarketSnapshot): void => {
     if (next.account.type !== currentAccount()?.accountType) throw new TypeError('Mismatched market account snapshot.')
     snapshot = next
+    catalog = next.catalog
     const requestedItem = selectedItemCode
-    const selectedCode = requestedItem && next.catalog.some((item) => item.code === requestedItem) ? requestedItem : next.itemCode
-    renderItemOptions(next.catalog, selectedCode)
+    const selectedCode = requestedItem && catalog.some((item) => item.code === requestedItem) ? requestedItem : next.itemCode
+    renderItemOptions(catalog, selectedCode)
     const item = currentCatalogItem()
     accountSummary.textContent =
       copy('marketBalance') +
@@ -497,12 +500,19 @@ export const createMmoommMarketPanel = (options: MmoommMarketPanelOptions) => {
     updateControlState()
     try {
       let result: Record<string, unknown> | null = null
+      let definitiveRefusal = false
       try {
         result = unwrapMarketCommandResult(await client.execute(command), command.operationId)
-      } catch {
-        result = null
+      } catch (error) {
+        definitiveRefusal = isDefinitiveMarketHttpRejection(error)
       }
       if (disposed) return
+      if (definitiveRefusal) {
+        uncertainCommand = null
+        requiresRefresh = true
+        setStatus('marketRequestRejected', 'error')
+        return
+      }
       if (!result || !isMarketMutationResult(result, command)) {
         uncertainCommand = command
         setStatus('marketOperationUnconfirmed', 'error')

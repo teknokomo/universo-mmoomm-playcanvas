@@ -54,6 +54,30 @@ describe('MMOOMM trade policy', () => {
     })
   })
 
+  it('fails closed when a configured price exceeds the posting module safe coefficient', () => {
+    for (const price of [Number.MAX_SAFE_INTEGER + 1, 0.30000000000000004]) {
+      expect(buildMmoommMarketEntries([{ code: 'ORE', name: 'Ore', unit: 'Kg' }], { OrePricePerKg: price })).toEqual({
+        ok: false,
+        code: 'ECONOMY_MARKET_DISABLED'
+      })
+    }
+  })
+
+  it('rejects unsafe stamped trade amounts before creating an operation intent', () => {
+    expect(
+      evaluateMmoommTrade(tradeInput({ marketEntry: { nomenclatureCode: 'FUEL', side: 'buy', price: Number.MAX_SAFE_INTEGER + 1 } }))
+    ).toEqual({ ok: false, code: 'ECONOMY_MARKET_DISABLED' })
+    expect(
+      evaluateMmoommTrade(
+        tradeInput({
+          request: { nomenclatureCode: 'FUEL', quantity: 2 },
+          marketEntry: { nomenclatureCode: 'FUEL', side: 'buy', price: Number.MAX_SAFE_INTEGER },
+          walletBalance: Number.MAX_VALUE
+        })
+      )
+    ).toEqual({ ok: false, code: 'ECONOMY_INVALID_QUANTITY' })
+  })
+
   it('fails closed when a required market price is missing', () => {
     expect(buildMmoommMarketEntries([{ code: 'ORE', name: 'Ore', unit: 'Kg' }], { FuelPricePerLiter: 4 })).toEqual({
       ok: false,
@@ -102,6 +126,29 @@ describe('MMOOMM trade policy', () => {
         quantity: 2,
         unitPrice: 4,
         totalPrice: 8
+      }
+    })
+  })
+
+  it('keeps exact fractional trade totals valid despite binary floating-point representation', () => {
+    expect(
+      evaluateMmoommTrade(
+        tradeInput({
+          request: { nomenclatureCode: 'FUEL', quantity: 0.1 },
+          marketEntry: { nomenclatureCode: 'FUEL', side: 'buy', price: 0.1 },
+          walletBalance: 0.01,
+          cargoUsedKg: 0,
+          maxCargoMassKg: 1
+        })
+      )
+    ).toEqual({
+      ok: true,
+      value: {
+        operationTypeCode: 'Buy',
+        operationKind: 'Buy',
+        quantity: 0.1,
+        unitPrice: 0.1,
+        totalPrice: 0.01
       }
     })
   })

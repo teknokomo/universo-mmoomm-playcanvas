@@ -299,6 +299,7 @@ declare const UI_TEXT: {
         readonly marketOrganizationSelectionUnavailable: "This organization is no longer available. Choose another account.";
         readonly marketWorking: "Confirming market operation…";
         readonly marketOperationUnconfirmed: "The market operation could not be confirmed. Retry the same operation safely.";
+        readonly marketRequestRejected: "The market rejected this request. Refresh before trying again.";
         readonly marketInvalidQuantity: "Enter a whole quantity from 1 to 1,000,000.";
         readonly marketInvalidPrice: "Enter a positive price with no more than three decimal places.";
         readonly marketInsufficientItems: "The selected account does not have enough of this item.";
@@ -678,6 +679,7 @@ declare const UI_TEXT: {
         readonly marketOrganizationSelectionUnavailable: "Эта организация больше недоступна. Выберите другой счёт.";
         readonly marketWorking: "Подтверждение операции на рынке…";
         readonly marketOperationUnconfirmed: "Не удалось подтвердить операцию. Безопасно повторите её.";
+        readonly marketRequestRejected: "Рынок отклонил запрос. Обновите данные рынка перед новой попыткой.";
         readonly marketInvalidQuantity: "Введите целое количество от 1 до 1 000 000.";
         readonly marketInvalidPrice: "Введите положительную цену не более чем с тремя знаками после разделителя.";
         readonly marketInsufficientItems: "На выбранном счёте недостаточно этого предмета.";

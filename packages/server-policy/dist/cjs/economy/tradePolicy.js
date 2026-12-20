@@ -9,6 +9,54 @@ exports.MMOOMM_MARKET_RULES = {
 };
 exports.MMOOMM_ORE_NOMENCLATURE_CODE = 'ORE';
 const NUMERIC_EPSILON = 1e-9;
+const MAX_SAFE_DECIMAL_COEFFICIENT = BigInt(Number.MAX_SAFE_INTEGER);
+const MAX_SAFE_AMOUNT_EXPONENT = 128;
+const MAX_MARKET_TOTAL_PRICE_SCALE = 3;
+const normalizeDecimalAmount = (coefficient, scale) => {
+    let normalizedCoefficient = coefficient;
+    let normalizedScale = scale;
+    while (normalizedScale > 0 && normalizedCoefficient % 10n === 0n) {
+        normalizedCoefficient /= 10n;
+        normalizedScale -= 1;
+    }
+    return { coefficient: normalizedCoefficient, scale: normalizedScale };
+};
+const parseSafeDecimalAmount = (value) => {
+    const raw = String(value);
+    const match = raw.match(/^([+-]?)(\d*)(?:\.(\d*))?(?:e([+-]?\d+))?$/iu);
+    const integerDigits = match?.[2] ?? '';
+    const fractionalDigits = match?.[3] ?? '';
+    const exponent = Number(match?.[4] ?? '0');
+    if (!match || (!integerDigits && !fractionalDigits) || !Number.isSafeInteger(exponent) || Math.abs(exponent) > MAX_SAFE_AMOUNT_EXPONENT) {
+        return null;
+    }
+    let coefficient = BigInt(`${match[1] === '-' ? '-' : ''}${integerDigits || '0'}${fractionalDigits}`);
+    let scale = fractionalDigits.length - exponent;
+    if (scale < 0) {
+        coefficient *= 10n ** BigInt(-scale);
+        scale = 0;
+    }
+    const decimal = normalizeDecimalAmount(coefficient, scale);
+    if (decimal.coefficient <= 0n || decimal.coefficient > MAX_SAFE_DECIMAL_COEFFICIENT)
+        return null;
+    return decimal;
+};
+const hasSafeAmountCoefficient = (value) => parseSafeDecimalAmount(value) !== null;
+const multiplySafeDecimalAmounts = (left, right) => {
+    const leftDecimal = parseSafeDecimalAmount(left);
+    const rightDecimal = parseSafeDecimalAmount(right);
+    if (!leftDecimal || !rightDecimal)
+        return null;
+    const product = normalizeDecimalAmount(leftDecimal.coefficient * rightDecimal.coefficient, leftDecimal.scale + rightDecimal.scale);
+    if (product.coefficient <= 0n || product.coefficient > MAX_SAFE_DECIMAL_COEFFICIENT || product.scale > MAX_MARKET_TOTAL_PRICE_SCALE) {
+        return null;
+    }
+    const value = Number(`${product.coefficient}e-${product.scale}`);
+    const roundTrip = Number.isFinite(value) ? parseSafeDecimalAmount(value) : null;
+    if (!roundTrip || roundTrip.coefficient !== product.coefficient || roundTrip.scale !== product.scale)
+        return null;
+    return value;
+};
 /** Returns the authored MMOOMM market rule for a product nomenclature. */
 const getMmoommMarketRule = (nomenclatureCode) => exports.MMOOMM_MARKET_RULES[nomenclatureCode] ?? null;
 exports.getMmoommMarketRule = getMmoommMarketRule;
@@ -29,8 +77,9 @@ const buildMmoommMarketEntries = (nomenclature, prices) => {
         if (!row)
             continue;
         const price = prices[rule.priceConstant];
-        if (typeof price !== 'number' || !Number.isFinite(price) || price <= 0)
+        if (typeof price !== 'number' || !Number.isFinite(price) || price <= 0 || !hasSafeAmountCoefficient(price)) {
             return (0, types_1.policyFailure)('ECONOMY_MARKET_DISABLED');
+        }
         market.push({
             nomenclatureCode: code,
             nomenclatureName: row.name || code,
@@ -81,8 +130,9 @@ const evaluateMmoommTrade = (input) => {
         return (0, types_1.policyFailure)('ECONOMY_NOT_AT_STATION');
     if (input.marketEnabled === false)
         return (0, types_1.policyFailure)('ECONOMY_MARKET_DISABLED');
-    if (!Number.isFinite(quantity) || quantity <= 0)
+    if (!Number.isFinite(quantity) || quantity <= 0 || !hasSafeAmountCoefficient(quantity)) {
         return (0, types_1.policyFailure)('ECONOMY_INVALID_QUANTITY');
+    }
     if (!input.nomenclature || input.nomenclature.code !== request.nomenclatureCode) {
         return (0, types_1.policyFailure)('ECONOMY_UNKNOWN_NOMENCLATURE');
     }
@@ -91,11 +141,13 @@ const evaluateMmoommTrade = (input) => {
     if (!marketEntry || marketEntry.nomenclatureCode !== request.nomenclatureCode || marketEntry.side !== kind) {
         return (0, types_1.policyFailure)('ECONOMY_MARKET_DISABLED');
     }
-    if (!Number.isFinite(marketEntry.price) || marketEntry.price <= 0)
+    if (!Number.isFinite(marketEntry.price) || marketEntry.price <= 0 || !hasSafeAmountCoefficient(marketEntry.price)) {
         return (0, types_1.policyFailure)('ECONOMY_MARKET_DISABLED');
-    const totalPrice = quantity * marketEntry.price;
-    if (!Number.isFinite(totalPrice))
+    }
+    const totalPrice = multiplySafeDecimalAmounts(quantity, marketEntry.price);
+    if (totalPrice === null) {
         return (0, types_1.policyFailure)('ECONOMY_INVALID_QUANTITY');
+    }
     if (kind === 'sell') {
         const ownedQuantity = Object.hasOwn(input.cargoQuantityByCode, request.nomenclatureCode)
             ? input.cargoQuantityByCode[request.nomenclatureCode] ?? 0

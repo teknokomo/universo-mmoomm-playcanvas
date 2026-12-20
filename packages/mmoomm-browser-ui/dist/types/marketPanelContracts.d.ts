@@ -91,6 +91,8 @@ export declare const createMarketCommand: <Name extends MmoommMarketCommandName>
     commandName: Name;
 }>;
 export declare const unwrapMarketCommandResult: (value: unknown, operationId: string) => Record<string, unknown> | null;
+/** A 4xx HTTP response is a definitive refusal; transport and server failures remain uncertain. */
+export declare const isDefinitiveMarketHttpRejection: (value: unknown) => boolean;
 export declare const loadMarketOrganizationChoices: (client: MmoommBrowserOrganizationClient, createOperationId: () => string) => Promise<readonly Readonly<{
     organizationId: string;
     name: string;

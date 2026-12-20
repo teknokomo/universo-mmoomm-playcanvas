@@ -281,7 +281,19 @@ describe('MMOOMM market panel', () => {
     expect(panel.container.querySelectorAll('.mmoomm-browser-ui__panel-summary')[0]?.textContent).toBe('')
     expect(panel.container.textContent).not.toContain('1.2 ISK')
     expect(panel.container.textContent).not.toContain('1.4 ISK')
+    expect(item.disabled).toBe(false)
+    expect(actionButton(panel.container, 'place')?.disabled).toBe(true)
     expect(item.value).toBe('HYDROGEN')
+
+    item.value = 'IRON_ORE'
+    item.dispatchEvent(new Event('change', { bubbles: true }))
+    await waitForReady(panel.container)
+
+    expect(item.disabled).toBe(false)
+    expect(item.value).toBe('IRON_ORE')
+    expect(panel.commands.filter((command) => command.commandName === 'mmoomm.market.orderbook.snapshot').slice(-1)[0]).toMatchObject({
+      payload: { itemCode: 'IRON_ORE' }
+    })
   })
 
   it('retries the exact uncertain order after a failed refresh', async () => {
@@ -326,6 +338,46 @@ describe('MMOOMM market panel', () => {
     expect(attempts).toHaveLength(2)
     expect(attempts[0]).toBe(attempts[1])
     expect(actionButton(panel.container, 'retry')?.hidden).toBe(true)
+  })
+
+  it.each([
+    ['en', 'The market rejected this request. Refresh before trying again.'],
+    ['ru', 'Рынок отклонил запрос. Обновите данные рынка перед новой попыткой.']
+  ] as const)('clears a definitive market refusal and recovers after refresh (%s)', async (locale, rejectedMessage) => {
+    const panel = mountPanel(locale)
+    await waitForReady(panel.container, locale)
+
+    const quantity = panel.container.querySelector<HTMLInputElement>(
+      'input[aria-label="' + (locale === 'ru' ? 'Количество' : 'Quantity') + '"]'
+    )
+    const price = panel.container.querySelector<HTMLInputElement>(
+      'input[aria-label="' + (locale === 'ru' ? 'Цена за предмет' : 'Limit price per item') + '"]'
+    )
+    if (!quantity || !price) throw new Error('Market order inputs were not rendered.')
+    quantity.value = '2'
+    quantity.dispatchEvent(new Event('input', { bubbles: true }))
+    price.value = '1'
+    price.dispatchEvent(new Event('input', { bubbles: true }))
+    actionButton(panel.container, 'place')?.click()
+    await vi.waitFor(() => expect(panel.commands.some((command) => command.commandName === 'mmoomm.market.order.place')).toBe(true))
+    await waitForReady(panel.container, locale)
+
+    const cancelButton = actionButton(panel.container, 'cancel')
+    if (!cancelButton) throw new Error('Market cancellation control was not rendered.')
+    panel.marketExecute.mockRejectedValueOnce(
+      Object.assign(new Error('The market order is no longer open.'), { status: 409, code: 'MMOOMM_MARKET_ORDER_NOT_OPEN' })
+    )
+    cancelButton.click()
+
+    await vi.waitFor(() => expect(panel.container.querySelector('[role="alert"]')?.textContent).toBe(rejectedMessage))
+    expect(actionButton(panel.container, 'retry')?.hidden).toBe(true)
+    expect(actionButton(panel.container, 'refresh')?.disabled).toBe(false)
+    expect(actionButton(panel.container, 'cancel')?.disabled).toBe(true)
+
+    actionButton(panel.container, 'refresh')?.click()
+    await waitForReady(panel.container, locale)
+    expect(actionButton(panel.container, 'retry')?.hidden).toBe(true)
+    expect(actionButton(panel.container, 'cancel')?.disabled).toBe(false)
   })
 
   it('places and cancels an order with exact price units and hides protocol identifiers', async () => {
