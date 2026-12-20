@@ -1082,7 +1082,7 @@ describe('MMOOMM product widget controller', () => {
             steps: Array<{ stepId: string; recipeId: string; batches: number; dependsOnStepIds: string[] }>
           }
           reservationCount += 1
-          const assumptionsVersion = reservationCount
+          const assumptionsVersion = 1
           productionState = {
             ...productionState,
             revision: reservationCount,
@@ -1263,15 +1263,32 @@ describe('MMOOMM product widget controller', () => {
 
       controller.dispatch({ type: 'activate', actionId: 'production-reserve' })
       await vi.waitFor(() => {
+        expect(
+          request.mock.calls.filter(
+            ([input]) =>
+              input.path === '/mmoomm/commands' && (input.body as { commandName?: string }).commandName === 'mmoomm.production.reserve'
+          )
+        ).toHaveLength(2)
         const assumptionsStatus = productionDialog()?.sections[0]?.rows?.find((row) => row.id === 'production-assumptions-version')?.value
         expect(assumptionsStatus).toMatchObject({
-          values: { version: 2 }
+          values: { version: 1 }
         })
       })
+      await vi.waitFor(() => {
+        expect(productionActions().find((action) => action.id === 'production-reserve')?.disabled).toBe(false)
+      })
 
+      controller.dispatch({ type: 'select', panelId: 'production-plan-steps', value: 'step-2' })
+      controller.dispatch({ type: 'select', panelId: 'production-dependency-candidates', value: 'step-1' })
       rejectReserveForResources = true
       controller.dispatch({ type: 'activate', actionId: 'production-reserve' })
       await vi.waitFor(() => {
+        expect(
+          request.mock.calls.filter(
+            ([input]) =>
+              input.path === '/mmoomm/commands' && (input.body as { commandName?: string }).commandName === 'mmoomm.production.reserve'
+          )
+        ).toHaveLength(3)
         const resourceError = productionDialog()?.sections[0]?.rows?.find((row) => row.id === 'production-command-error')?.value
         expect(resourceError).toMatchObject({
           localized: {
@@ -1279,6 +1296,37 @@ describe('MMOOMM product widget controller', () => {
             ru: expect.stringContaining('Недостаточно ресурсов')
           }
         })
+      })
+      await vi.waitFor(() => {
+        expect(productionActions().find((action) => action.id === 'production-reserve')?.disabled).toBe(false)
+      })
+
+      controller.dispatch({ type: 'select', panelId: 'production-facilities', value: productionIds.productionStateId })
+      productionState = {
+        ...productionState,
+        jobs: (productionState.jobs as Array<Record<string, unknown>>).map((job) => ({
+          ...job,
+          plan: {
+            steps: [{ stepId: 'step-9007199254740993', recipeId: 'starter-recipe', batches: 1, dependsOnStepIds: [] }]
+          }
+        }))
+      }
+      controller.dispatch({ type: 'activate', actionId: 'production-refresh' })
+      await vi.waitFor(() =>
+        expect(controller.getSnapshot().panels.find((panel) => panel.id === 'production-plan-steps')?.choices).toContainEqual(
+          expect.objectContaining({ value: 'step-9007199254740993' })
+        )
+      )
+      controller.dispatch({ type: 'activate', actionId: 'production-add-step' })
+      const stepChoices = controller.getSnapshot().panels.find((panel) => panel.id === 'production-plan-steps')?.choices ?? []
+      expect(stepChoices).toContainEqual(expect.objectContaining({ value: 'step-1' }))
+      expect(stepChoices.map((choice) => choice.value)).toEqual(['step-9007199254740993', 'step-1'])
+      const localDraftStatus = productionDialog()?.sections[0]?.rows?.find((row) => row.id === 'production-plan-persistence')?.value
+      expect(localDraftStatus).toMatchObject({
+        localized: {
+          en: expect.stringContaining('This draft is local'),
+          ru: expect.stringContaining('Черновик хранится локально')
+        }
       })
     } finally {
       controller.dispose()

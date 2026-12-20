@@ -212,6 +212,7 @@ describe('MMOOMM ship operations panel', () => {
       const slotSelect = equippedContainer.querySelectorAll<HTMLSelectElement>('select')[3]
       if (!slotSelect) throw new Error('The fitting slot control was not rendered.')
       slotSelect.value = ''
+      slotSelect.dispatchEvent(new Event('change', { bubbles: true }))
       const preview = equippedContainer.querySelectorAll('form')[1]?.querySelector<HTMLButtonElement>('button[type="button"]')
       preview?.click()
 

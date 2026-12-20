@@ -80,8 +80,7 @@ const validateJobShape = (value, state) => {
             value.status !== 'recovering' &&
             value.status !== 'completed' &&
             value.status !== 'cancelled') ||
-        !(0, productionPolicy_shared_1.isSafeQuantity)(value.assumptionsVersion, false) ||
-        value.assumptionsVersion === 0 ||
+        value.assumptionsVersion !== productionPolicy_types_1.MMOOMM_PRODUCTION_ASSUMPTIONS_VERSION ||
         !Array.isArray(value.recipes) ||
         value.recipes.length === 0 ||
         value.recipes.length > productionPolicy_types_1.MAX_PRODUCTION_STEPS ||

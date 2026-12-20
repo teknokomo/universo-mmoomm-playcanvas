@@ -190,7 +190,6 @@ export const isMarketSnapshot = (value: unknown): value is MarketSnapshot => {
     !isBalanceMinorUnits(value.account.balanceMinorUnits) ||
     !Number.isSafeInteger(value.account.itemQuantity) ||
     (value.account.itemQuantity as number) < 0 ||
-    (value.account.itemQuantity as number) > Number.MAX_SAFE_INTEGER ||
     !Array.isArray(value.bids) ||
     value.bids.length > MAX_DEPTH_LEVELS ||
     !value.bids.every(isDepthLevel) ||

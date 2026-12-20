@@ -544,6 +544,45 @@ describe('MMOOMM organization panel', () => {
     expect(panel.client.dispose).not.toHaveBeenCalled()
   })
 
+  it('keeps the original treasury currency for an exact retry after the treasury refresh fails', async () => {
+    const panel = mountPanel()
+    await waitForReady(panel.container)
+    const amount = panel.container.querySelector<HTMLInputElement>('input[aria-label="Amount"]')
+    if (!amount) throw new Error('The organization treasury amount control was not rendered.')
+    amount.value = '1'
+    amount.dispatchEvent(new Event('input', { bubbles: true }))
+    const defaultExecute = panel.execute.getMockImplementation()
+    if (!defaultExecute) throw new Error('Organization command mock implementation was not available.')
+    let failFirstDeposit = true
+    let failTreasuryRefresh = false
+    const deposits: MmoommOrganizationCommand[] = []
+    panel.execute.mockImplementation(async (command) => {
+      if (command.commandName === 'mmoomm.organization.treasury.snapshot' && failTreasuryRefresh) {
+        failTreasuryRefresh = false
+        throw new Error('Treasury snapshot unavailable.')
+      }
+      if (command.commandName === 'mmoomm.organization.treasury.deposit') {
+        deposits.push(command)
+        if (failFirstDeposit) {
+          failFirstDeposit = false
+          failTreasuryRefresh = true
+          throw new Error('Treasury acknowledgement unavailable.')
+        }
+      }
+      return defaultExecute(command)
+    })
+    actionButton(panel.container, 'treasury-deposit')?.click()
+    await vi.waitFor(() => expect(actionButton(panel.container, 'retry-update')?.hidden).toBe(false))
+    actionButton(panel.container, 'refresh')?.click()
+    await vi.waitFor(() => expect(panel.container.textContent).toContain('Treasury data is unavailable. Refresh the organization.'))
+    actionButton(panel.container, 'retry-update')?.click()
+    await waitForReady(panel.container)
+
+    expect(deposits).toHaveLength(2)
+    expect(deposits[0]).toBe(deposits[1])
+    expect(actionButton(panel.container, 'retry-update')?.hidden).toBe(true)
+  })
+
   it('does not continue a pending read or recreate controls after disposal', async () => {
     const container = document.createElement('div')
     document.body.append(container)

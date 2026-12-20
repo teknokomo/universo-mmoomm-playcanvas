@@ -197,10 +197,13 @@ export const createMmoommExplorationPanel = (options: {
       }
     }
 
-    journalLoadPromise = load().finally(() => {
+    const trackedLoad = load().finally(() => {
+      if (journalLoadPromise !== trackedLoad) return
       journalLoadPromise = null
+      if (journalRefreshQueued && !disposed) void loadJournal()
     })
-    return journalLoadPromise
+    journalLoadPromise = trackedLoad
+    return trackedLoad
   }
 
   const scanNearbySpace = async (): Promise<void> => {

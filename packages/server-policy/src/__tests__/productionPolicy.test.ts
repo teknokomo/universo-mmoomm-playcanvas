@@ -651,6 +651,12 @@ describe('MMOOMM production policy', () => {
     const command = reserveCommand(state)
     const reserved = successful(transitionMmoommProductionJob(state, command))
     expect(reserved.job.assumptionsVersion).toBe(MMOOMM_PRODUCTION_ASSUMPTIONS_VERSION)
+    expect(
+      validateState({
+        ...reserved.state,
+        jobs: [{ ...reserved.job, assumptionsVersion: MMOOMM_PRODUCTION_ASSUMPTIONS_VERSION + 1 }]
+      })
+    ).toBe('INVALID_STATE')
 
     expect(transitionMmoommProductionJob(reserved.state, command)).toMatchObject({
       ok: true,

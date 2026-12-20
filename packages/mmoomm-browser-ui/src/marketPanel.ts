@@ -384,8 +384,8 @@ export const createMmoommMarketPanel = (options: MmoommMarketPanelOptions) => {
   }
 
   const renderSnapshot = (next: MarketSnapshot): void => {
-    snapshot = next
     if (next.account.type !== currentAccount()?.accountType) throw new TypeError('Mismatched market account snapshot.')
+    snapshot = next
     const requestedItem = selectedItemCode
     const selectedCode = requestedItem && next.catalog.some((item) => item.code === requestedItem) ? requestedItem : next.itemCode
     renderItemOptions(next.catalog, selectedCode)
@@ -491,7 +491,7 @@ export const createMmoommMarketPanel = (options: MmoommMarketPanelOptions) => {
   }
 
   const submitMutation = async (command: MarketMutationCommand, retry = false): Promise<void> => {
-    if (disposed || busy || requiresRefresh || (uncertainCommand !== null && (!retry || uncertainCommand !== command))) return
+    if (disposed || busy || (!retry && requiresRefresh) || (uncertainCommand !== null && (!retry || uncertainCommand !== command))) return
     busy = true
     setStatus('marketWorking')
     updateControlState()
@@ -551,12 +551,22 @@ export const createMmoommMarketPanel = (options: MmoommMarketPanelOptions) => {
     await submitMutation(createMarketCommand(client, 'mmoomm.market.order.cancel', { orderId: order.orderId }))
   }
 
+  const clearSnapshot = (): void => {
+    snapshot = null
+    accountSummary.textContent = ''
+    renderDepthTable(bidsContent, [])
+    renderDepthTable(asksContent, [])
+    renderOwnOrders([])
+    updateControlState()
+  }
   const onAccountChange = (): void => {
+    clearSnapshot()
     if (accountSelect.value === 'player') organizationSelectionUnavailable = false
     void refresh()
   }
   const onItemChange = (): void => {
     selectedItemCode = itemSelect.value
+    clearSnapshot()
     void refresh()
   }
   const onInput = (): void => updateControlState()

@@ -1,5 +1,6 @@
 import type { MMOOMM_RUNTIME_ADAPTER_MANIFEST } from './packages/contracts/dist/esm/colyseus/protocol.js'
 import type { BROWSER_ADAPTER_ABI_VERSION } from '@teknokomo/platformo-react-contracts/playcanvas/host'
+import type { SuiteDataTransferAllowlist } from '@teknokomo/platformo-react-contracts/archive'
 import type { MmoommBrowserUiDescriptor } from './packages/mmoomm-browser-ui/dist/types/descriptor.js'
 import type { MmoommEditorSceneMetadataProjectionInput } from './packages/contracts/dist/esm/playcanvas/mmoommRuntimeMetadata.js'
 import type {
@@ -23,6 +24,30 @@ export interface ProductBrowserUiDescriptor extends MmoommBrowserUiDescriptor {
 export interface ProductBrowserUiArtifact {
   readonly artifactPath: 'packages/mmoomm-browser-ui/dist/browser-ui.mjs'
   readonly descriptor: ProductBrowserUiDescriptor
+}
+
+export type ProductSuiteDataTransferResult<T> = Readonly<{ ok: true; value: T; changed?: boolean }> | Readonly<{ ok: false; code: string }>
+
+export interface ProductSuiteDataTransferCodec {
+  readonly storageBinding: Readonly<{
+    objectCodename: string
+    ownerFieldCodename: string
+    revisionFieldCodename: string
+    stateFieldCodename: string
+  }>
+  projectSourceRecord(
+    input: Readonly<{
+      sourceRow: Readonly<{ id: string; fields: Readonly<Record<string, unknown>> }>
+      authenticatedSourceOwnerId: string
+    }>
+  ): ProductSuiteDataTransferResult<Readonly<Record<string, unknown>>>
+  mergeTargetRecord(
+    input: Readonly<{
+      record: Readonly<Record<string, unknown>>
+      authenticatedTargetOwnerId: string
+      targetState: unknown | null
+    }>
+  ): ProductSuiteDataTransferResult<unknown>
 }
 
 export interface MmoommCommandPolicy extends MmoommShipOperationsPolicy {
@@ -53,7 +78,9 @@ export function createProductRuntimeAdapter(): {
       adapterAbiVersion: typeof BROWSER_ADAPTER_ABI_VERSION
     }
     browserUi: ProductBrowserUiArtifact
+    suiteDataTransferAllowlist: SuiteDataTransferAllowlist
   }
+  suiteDataTransferCodecs: Readonly<Record<string, ProductSuiteDataTransferCodec>>
   policyVersion: 1
   normalizePlayCanvasRuntimeManifestMetadata(metadata: unknown): Record<string, unknown> | undefined
   projectEditorSceneMetadata(input: MmoommEditorSceneMetadataProjectionInput): Record<string, unknown> | undefined

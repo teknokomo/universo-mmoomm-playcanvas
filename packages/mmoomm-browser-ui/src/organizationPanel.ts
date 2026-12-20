@@ -300,6 +300,7 @@ export const createMmoommOrganizationPanel = (options: {
   let selectedCandidateId = ''
   let uncertainCommand: OrganizationMutationCommand | null = null
   let uncertainOrganizationId = ''
+  let uncertainTreasuryCurrencyCode: string | null = null
   let memberControls: MemberControls[] = []
   const staticButtons: ButtonControl[] = []
   const inboxButtons: ButtonControl[] = []
@@ -978,20 +979,22 @@ export const createMmoommOrganizationPanel = (options: {
         result = null
       }
       if (disposed) return
+      const treasuryMutation =
+        command.commandName === 'mmoomm.organization.treasury.deposit' || command.commandName === 'mmoomm.organization.treasury.withdraw'
+      const expectedTreasuryCurrencyCode =
+        command === uncertainCommand ? uncertainTreasuryCurrencyCode : treasuryMutation ? treasury?.currencyCode ?? null : null
       const organizationMatches =
         result !== null &&
         isUuidV7(result.organizationId) &&
         (command.commandName === 'mmoomm.organization.create' ||
           ('organizationId' in command.payload && result.organizationId === command.payload.organizationId))
-      const treasuryMutation =
-        command.commandName === 'mmoomm.organization.treasury.deposit' || command.commandName === 'mmoomm.organization.treasury.withdraw'
       const expectedTreasuryMovement = command.commandName === 'mmoomm.organization.treasury.deposit' ? 'deposit' : 'withdrawal'
       const isMinorUnitString = (value: unknown): value is string => typeof value === 'string' && /^(0|[1-9][0-9]{0,18})$/u.test(value)
       const treasuryAcknowledged =
         result !== null &&
         treasuryMutation &&
         result.operationId === command.operationId &&
-        result.currencyCode === treasury?.currencyCode &&
+        result.currencyCode === expectedTreasuryCurrencyCode &&
         result.movement === expectedTreasuryMovement &&
         result.amountMinorUnits === String(command.payload.amountMinorUnits) &&
         isMinorUnitString(result.balanceMinorUnits) &&
@@ -1009,6 +1012,7 @@ export const createMmoommOrganizationPanel = (options: {
       if (!acknowledged) {
         uncertainCommand = command
         uncertainOrganizationId = preferredOrganizationId
+        uncertainTreasuryCurrencyCode = treasuryMutation ? expectedTreasuryCurrencyCode : null
         setStatus('organizationOperationUnconfirmed', 'error')
         return
       }
@@ -1016,6 +1020,7 @@ export const createMmoommOrganizationPanel = (options: {
         command.commandName === 'mmoomm.organization.create' ? (result?.organizationId as string) : preferredOrganizationId
       uncertainCommand = null
       uncertainOrganizationId = ''
+      uncertainTreasuryCurrencyCode = null
       requiresRefresh = true
       setStatus('organizationLoading')
       await refreshAfterMutation(refreshedOrganizationId)
@@ -1270,6 +1275,7 @@ export const createMmoommOrganizationPanel = (options: {
       cleanupButtons(staticButtons, [])
       view = null
       uncertainCommand = null
+      uncertainTreasuryCurrencyCode = null
       root.remove()
     }
   }

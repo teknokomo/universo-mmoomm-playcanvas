@@ -12,6 +12,7 @@ const WALLET_LEDGER_CODE = 'WalletLedger'
 const INVENTORY_LEDGER_CODE = 'InventoryLedger'
 const MAX_OPERATION_AMOUNT_TEXT_LENGTH = 128
 const MAX_OPERATION_AMOUNT_EXPONENT = 128
+const MAX_SAFE_DECIMAL_COEFFICIENT = BigInt(Number.MAX_SAFE_INTEGER)
 // Must match the canonical Operation.TotalPrice scale in generator/data.ts.
 const MARKET_TOTAL_PRICE_SCALE = 3
 
@@ -25,12 +26,8 @@ const normalizeDecimal = (coefficient, scale) => {
   return { coefficient: normalizedCoefficient, scale: normalizedScale }
 }
 
-const parseServerStampedAmount = (value, fieldName) => {
-  const raw = typeof value === 'number' && Number.isFinite(value) ? String(value) : typeof value === 'string' ? value.trim() : ''
-  if (!raw || raw.length > MAX_OPERATION_AMOUNT_TEXT_LENGTH) {
-    throw new Error(`Economy operation has an invalid server-stamped ${fieldName}`)
-  }
-
+const parseExactDecimal = (raw) => {
+  if (!raw || raw.length > MAX_OPERATION_AMOUNT_TEXT_LENGTH) return null
   const match = raw.match(/^([+-]?)(\d*)(?:\.(\d*))?(?:e([+-]?\d+))?$/iu)
   const integerDigits = match?.[2] ?? ''
   const fractionalDigits = match?.[3] ?? ''
@@ -41,7 +38,7 @@ const parseServerStampedAmount = (value, fieldName) => {
     !Number.isSafeInteger(exponent) ||
     Math.abs(exponent) > MAX_OPERATION_AMOUNT_EXPONENT
   ) {
-    throw new Error(`Economy operation has an invalid server-stamped ${fieldName}`)
+    return null
   }
 
   let coefficient = BigInt(`${match[1] === '-' ? '-' : ''}${integerDigits || '0'}${fractionalDigits}`)
@@ -50,9 +47,24 @@ const parseServerStampedAmount = (value, fieldName) => {
     coefficient *= 10n ** BigInt(-scale)
     scale = 0
   }
-  const decimal = normalizeDecimal(coefficient, scale)
+  return normalizeDecimal(coefficient, scale)
+}
+
+const parseServerStampedAmount = (value, fieldName) => {
+  const raw = typeof value === 'number' && Number.isFinite(value) ? String(value) : typeof value === 'string' ? value.trim() : ''
+  const decimal = parseExactDecimal(raw)
   const numeric = Number(raw)
-  if (!Number.isFinite(numeric) || (decimal.coefficient !== 0n && numeric === 0)) {
+  const roundTripDecimal = Number.isFinite(numeric) ? parseExactDecimal(String(numeric)) : null
+  if (
+    !decimal ||
+    !Number.isFinite(numeric) ||
+    (decimal.coefficient !== 0n && numeric === 0) ||
+    decimal.coefficient < -MAX_SAFE_DECIMAL_COEFFICIENT ||
+    decimal.coefficient > MAX_SAFE_DECIMAL_COEFFICIENT ||
+    !roundTripDecimal ||
+    decimal.coefficient !== roundTripDecimal.coefficient ||
+    decimal.scale !== roundTripDecimal.scale
+  ) {
     throw new Error(`Economy operation has an invalid server-stamped ${fieldName}`)
   }
   return { ...decimal, numeric }

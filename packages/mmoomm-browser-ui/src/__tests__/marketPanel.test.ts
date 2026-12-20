@@ -264,6 +264,70 @@ describe('MMOOMM market panel', () => {
     expect(item.value).toBe('HYDROGEN')
   })
 
+  it('clears the previous account snapshot when a new item snapshot fails', async () => {
+    const panel = mountPanel()
+    await waitForReady(panel.container)
+    const item = panel.container.querySelector<HTMLSelectElement>('select[aria-label="Item"]')
+    if (!item) throw new Error('Market item selector was not rendered.')
+    panel.marketExecute.mockImplementationOnce(async () => {
+      throw new Error('Market read unavailable.')
+    })
+    item.value = 'HYDROGEN'
+    item.dispatchEvent(new Event('change', { bubbles: true }))
+
+    await vi.waitFor(() =>
+      expect(panel.container.querySelector('[role="alert"]')?.textContent).toBe('Market data is unavailable. Refresh and try again.')
+    )
+    expect(panel.container.querySelectorAll('.mmoomm-browser-ui__panel-summary')[0]?.textContent).toBe('')
+    expect(panel.container.textContent).not.toContain('1.2 ISK')
+    expect(panel.container.textContent).not.toContain('1.4 ISK')
+    expect(item.value).toBe('HYDROGEN')
+  })
+
+  it('retries the exact uncertain order after a failed refresh', async () => {
+    const panel = mountPanel()
+    await waitForReady(panel.container)
+    const quantity = panel.container.querySelector<HTMLInputElement>('input[aria-label="Quantity"]')
+    const price = panel.container.querySelector<HTMLInputElement>('input[aria-label="Limit price per item"]')
+    if (!quantity || !price) throw new Error('Market order inputs were not rendered.')
+    quantity.value = '1'
+    quantity.dispatchEvent(new Event('input', { bubbles: true }))
+    price.value = '2'
+    price.dispatchEvent(new Event('input', { bubbles: true }))
+    const defaultExecute = panel.marketExecute.getMockImplementation()
+    if (!defaultExecute) throw new Error('Market command mock implementation was not available.')
+    let failFirstOrder = true
+    let failNextSnapshot = false
+    const attempts: MmoommMarketCommand[] = []
+    panel.marketExecute.mockImplementation(async (command) => {
+      if (command.commandName === 'mmoomm.market.orderbook.snapshot' && failNextSnapshot) {
+        failNextSnapshot = false
+        throw new Error('Market refresh unavailable.')
+      }
+      if (command.commandName === 'mmoomm.market.order.place') {
+        attempts.push(command)
+        if (failFirstOrder) {
+          failFirstOrder = false
+          failNextSnapshot = true
+          throw new Error('Order acknowledgement unavailable.')
+        }
+      }
+      return defaultExecute(command)
+    })
+    actionButton(panel.container, 'place')?.click()
+    await vi.waitFor(() => expect(actionButton(panel.container, 'retry')?.hidden).toBe(false))
+    actionButton(panel.container, 'refresh')?.click()
+    await vi.waitFor(() =>
+      expect(panel.container.querySelector('[role="alert"]')?.textContent).toBe('Market data is unavailable. Refresh and try again.')
+    )
+    actionButton(panel.container, 'retry')?.click()
+    await waitForReady(panel.container)
+
+    expect(attempts).toHaveLength(2)
+    expect(attempts[0]).toBe(attempts[1])
+    expect(actionButton(panel.container, 'retry')?.hidden).toBe(true)
+  })
+
   it('places and cancels an order with exact price units and hides protocol identifiers', async () => {
     const panel = mountPanel()
     await waitForReady(panel.container)

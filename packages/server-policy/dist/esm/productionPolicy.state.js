@@ -1,4 +1,4 @@
-import { MAX_PRODUCTION_INVENTORY_ENTRIES, MAX_PRODUCTION_JOBS, MAX_PRODUCTION_LINES_PER_RECIPE, MAX_PRODUCTION_OPERATIONS, MAX_PRODUCTION_RECIPES, MAX_PRODUCTION_STEPS, MAX_PRODUCTION_JOB_DURATION_MS, MAX_PRODUCTION_OPERATION_FINGERPRINT_LENGTH, MAX_PRODUCTION_RESERVATION_WINDOW_MS } from './productionPolicy.types.js';
+import { MAX_PRODUCTION_INVENTORY_ENTRIES, MAX_PRODUCTION_JOBS, MAX_PRODUCTION_LINES_PER_RECIPE, MAX_PRODUCTION_OPERATIONS, MAX_PRODUCTION_RECIPES, MAX_PRODUCTION_STEPS, MAX_PRODUCTION_JOB_DURATION_MS, MAX_PRODUCTION_OPERATION_FINGERPRINT_LENGTH, MAX_PRODUCTION_RESERVATION_WINDOW_MS, MMOOMM_PRODUCTION_ASSUMPTIONS_VERSION } from './productionPolicy.types.js';
 import { createPlanAnalysisBudget, analyzePlan } from './productionPolicy.plan.js';
 import { hasProductionStateAggregateBounds } from './productionPolicy.budget.js';
 import { addExact, addToMap, freezeState, hasOnlyKeys, isActiveJob, isIdentifier, isQuantityLine, isRecord, isSafeQuantity, isTimestamp, isUuidV7, quantityMap, registerUnit, resourceKey, sameLines, sortByField, sortByResource, validateLines } from './productionPolicy.shared.js';
@@ -76,8 +76,7 @@ const validateJobShape = (value, state) => {
             value.status !== 'recovering' &&
             value.status !== 'completed' &&
             value.status !== 'cancelled') ||
-        !isSafeQuantity(value.assumptionsVersion, false) ||
-        value.assumptionsVersion === 0 ||
+        value.assumptionsVersion !== MMOOMM_PRODUCTION_ASSUMPTIONS_VERSION ||
         !Array.isArray(value.recipes) ||
         value.recipes.length === 0 ||
         value.recipes.length > MAX_PRODUCTION_STEPS ||

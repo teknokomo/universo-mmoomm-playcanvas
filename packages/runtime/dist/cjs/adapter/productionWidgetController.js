@@ -50,6 +50,15 @@ const parseProductionBatches = (value) => {
     const batches = Number(value);
     return Number.isSafeInteger(batches) && batches >= 1 && batches <= PRODUCTION_MAX_BATCHES ? batches : null;
 };
+const nextUnusedProductionStepId = (steps) => {
+    const used = new Set(steps.map((step) => step.stepId));
+    for (let number = 1; number <= PRODUCTION_MAX_STEPS; number += 1) {
+        const candidate = `step-${number}`;
+        if (!used.has(candidate))
+            return candidate;
+    }
+    return null;
+};
 const isProductionPlanAcyclic = (steps) => {
     const stepsById = new Map(steps.map((step) => [step.stepId, step]));
     const indegree = new Map(steps.map((step) => [step.stepId, 0]));
@@ -250,7 +259,6 @@ const createMmoommProductionManager = (options) => {
     let selectedJobId = null;
     let planSteps = [];
     let selectedPlanStepId = null;
-    let nextPlanStepNumber = 1;
     let planDraftDirty = false;
     let pendingCommand = null;
     let reportedJob = null;
@@ -266,7 +274,6 @@ const createMmoommProductionManager = (options) => {
     const selectedPlanStep = () => planSteps.find((step) => step.stepId === selectedPlanStepId) ?? null;
     const selectedRecipe = () => selectedRecord()?.state.recipes.find((recipe) => recipe.recipeId === selectedPlanStep()?.recipeId) ?? null;
     const resetPlanSteps = (record) => {
-        nextPlanStepNumber = 1;
         const firstRecipe = record?.state.recipes[0];
         if (!record || !firstRecipe) {
             planSteps = [];
@@ -274,8 +281,15 @@ const createMmoommProductionManager = (options) => {
             planDraftDirty = false;
             return;
         }
+        const stepId = nextUnusedProductionStepId([]);
+        if (!stepId) {
+            planSteps = [];
+            selectedPlanStepId = null;
+            planDraftDirty = false;
+            return;
+        }
         const step = {
-            stepId: `step-${nextPlanStepNumber++}`,
+            stepId,
             recipeId: firstRecipe.recipeId,
             batches: '1',
             dependsOnStepIds: []
@@ -289,11 +303,6 @@ const createMmoommProductionManager = (options) => {
             return false;
         planSteps = job.plan.map((step) => ({ ...step, dependsOnStepIds: [...step.dependsOnStepIds] }));
         selectedPlanStepId = planSteps[0]?.stepId ?? null;
-        nextPlanStepNumber =
-            Math.max(0, ...planSteps.map((step) => {
-                const match = /^step-(\d+)$/u.exec(step.stepId);
-                return match ? Number(match[1]) : 0;
-            })) + 1;
         planDraftDirty = false;
         return true;
     };
@@ -897,7 +906,7 @@ const createMmoommProductionManager = (options) => {
             {
                 id: 'production-plan-persistence',
                 label: productionText('planPersistenceLabel', 'Plan persistence', 'Сохранение плана'),
-                value: job?.plan
+                value: job?.plan && !planDraftDirty
                     ? productionText('planSaved', 'Saved with this production job.', 'План сохранён вместе с этим заданием.')
                     : productionText('planDraft', 'This draft is local. Saving creates a reserved production job.', 'Черновик хранится локально. При сохранении будет создано зарезервированное задание.')
             },
@@ -1060,8 +1069,11 @@ const createMmoommProductionManager = (options) => {
                 const defaultRecipeId = (lastStep?.recipeId && record.state.recipes.some((recipe) => recipe.recipeId === lastStep.recipeId) ? lastStep.recipeId : null) ??
                     record.state.recipes[0]?.recipeId ??
                     null;
+                const stepId = nextUnusedProductionStepId(planSteps);
+                if (!stepId)
+                    return true;
                 const step = {
-                    stepId: `step-${nextPlanStepNumber++}`,
+                    stepId,
                     recipeId: defaultRecipeId,
                     batches: '1',
                     dependsOnStepIds: []
