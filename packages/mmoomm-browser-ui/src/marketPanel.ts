@@ -5,6 +5,7 @@ import {
   createMarketCommand,
   formatCurrencyUnits,
   isDefinitiveMarketHttpRejection,
+  isMarketMutationCommand,
   isMarketMutationResult,
   isMarketSnapshot,
   loadMarketOrganizationChoices,
@@ -159,7 +160,17 @@ export const createMmoommMarketPanel = (options: MmoommMarketPanelOptions) => {
   let organizationChoices: readonly OrganizationChoice[] = []
   let organizationChoicesUnavailable = false
   let organizationSelectionUnavailable = false
+  let pendingStorageInvalid = false
   let uncertainCommand: MarketMutationCommand | null = null
+  try {
+    const pendingMutation = client.loadPendingMutation()
+    if (pendingMutation !== null) {
+      if (!isMarketMutationCommand(pendingMutation)) throw new TypeError('Invalid stored market operation.')
+      uncertainCommand = pendingMutation
+    }
+  } catch {
+    pendingStorageInvalid = true
+  }
   const staticButtons: ButtonHandle[] = []
   const dynamicButtons: ButtonHandle[] = []
   const listeners: Array<() => void> = []
@@ -250,7 +261,7 @@ export const createMmoommMarketPanel = (options: MmoommMarketPanelOptions) => {
 
   const updateControlState = (): void => {
     if (disposed) return
-    const locked = busy || requiresRefresh || uncertainCommand !== null
+    const locked = busy || requiresRefresh || uncertainCommand !== null || pendingStorageInvalid
     const selectionLocked = busy || uncertainCommand !== null
     refreshButton.disabled = busy
     retryButton.hidden = uncertainCommand === null
@@ -460,7 +471,8 @@ export const createMmoommMarketPanel = (options: MmoommMarketPanelOptions) => {
       await readSnapshot()
       if (disposed) return
       requiresRefresh = false
-      if (uncertainCommand) setStatus('marketOperationUnconfirmed')
+      if (pendingStorageInvalid) setStatus('marketPendingStorageUnavailable', 'error')
+      else if (uncertainCommand) setStatus('marketOperationUnconfirmed')
       else if (organizationChoicesUnavailable) setStatus('marketOrganizationsUnavailable')
       else setStatus('marketReady', 'success')
     } catch {
@@ -494,11 +506,29 @@ export const createMmoommMarketPanel = (options: MmoommMarketPanelOptions) => {
   }
 
   const submitMutation = async (command: MarketMutationCommand, retry = false): Promise<void> => {
-    if (disposed || busy || (!retry && requiresRefresh) || (uncertainCommand !== null && (!retry || uncertainCommand !== command))) return
+    if (
+      disposed ||
+      busy ||
+      pendingStorageInvalid ||
+      (!retry && requiresRefresh) ||
+      (retry && uncertainCommand !== command) ||
+      (!retry && uncertainCommand !== null)
+    ) {
+      return
+    }
     busy = true
     setStatus('marketWorking')
     updateControlState()
     try {
+      if (!retry) {
+        try {
+          client.persistPendingMutation(command)
+          uncertainCommand = command
+        } catch {
+          setStatus('marketPendingStorageUnavailable', 'error')
+          return
+        }
+      }
       let result: Record<string, unknown> | null = null
       let definitiveRefusal = false
       try {
@@ -508,14 +538,31 @@ export const createMmoommMarketPanel = (options: MmoommMarketPanelOptions) => {
       }
       if (disposed) return
       if (definitiveRefusal) {
-        uncertainCommand = null
         requiresRefresh = true
-        setStatus('marketRequestRejected', 'error')
+        if (retry) {
+          setStatus('marketOperationUnconfirmed', 'error')
+          return
+        }
+        try {
+          client.clearPendingMutation()
+          uncertainCommand = null
+          setStatus('marketRequestRejected', 'error')
+        } catch {
+          setStatus('marketPendingStorageUnavailable', 'error')
+        }
         return
       }
       if (!result || !isMarketMutationResult(result, command)) {
         uncertainCommand = command
         setStatus('marketOperationUnconfirmed', 'error')
+        return
+      }
+      try {
+        client.clearPendingMutation()
+      } catch {
+        uncertainCommand = command
+        requiresRefresh = true
+        setStatus('marketPendingStorageUnavailable', 'error')
         return
       }
       uncertainCommand = null

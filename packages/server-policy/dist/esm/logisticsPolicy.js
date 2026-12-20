@@ -57,7 +57,6 @@ const logisticsShipmentSchema = z.strictObject({
     reservedAtMs: timestampSchema,
     reservationExpiresAtMs: timestampSchema,
     dispatchedAtMs: timestampSchema.optional(),
-    deliveryAvailableAtMs: timestampSchema.optional(),
     deliveredAtMs: timestampSchema.optional(),
     cancelledAtMs: timestampSchema.optional()
 });
@@ -68,6 +67,30 @@ export const mmoommLogisticsOperationReceiptSchema = z.strictObject({
     revision: timestampSchema.min(1)
 });
 const isActiveShipment = (shipment) => shipment.status === 'reserved' || shipment.status === 'in_transit';
+const storedDispatchTransitDuration = (operations, shipmentId) => {
+    for (let index = operations.length - 1; index >= 0; index -= 1) {
+        const operation = operations[index];
+        if (!operation || operation.shipmentId !== shipmentId)
+            continue;
+        let fingerprint;
+        try {
+            fingerprint = JSON.parse(operation.requestFingerprint);
+        }
+        catch {
+            continue;
+        }
+        if (!fingerprint ||
+            typeof fingerprint !== 'object' ||
+            Array.isArray(fingerprint) ||
+            fingerprint.type !== 'dispatch' ||
+            fingerprint.shipmentId !== shipmentId) {
+            continue;
+        }
+        const duration = fingerprint.transitDurationMs;
+        return transitDurationSchema.safeParse(duration).success ? duration : undefined;
+    }
+    return undefined;
+};
 const resourceKey = (itemId, unitId) => itemId + '|' + unitId;
 const addExact = (left, right) => {
     const total = left + right;
@@ -133,36 +156,35 @@ export const mmoommLogisticsStateSchema = z
             shipment.reservationExpiresAtMs - shipment.reservedAtMs > MAX_MMOOMM_LOGISTICS_RESERVATION_MS) {
             addIssue(['shipments', shipmentIndex, 'reservationExpiresAtMs'], 'Reservation expiry is outside the allowed window.');
         }
-        const deliveryTimeShapeValid = shipment.deliveryAvailableAtMs === undefined ||
-            (shipment.dispatchedAtMs !== undefined &&
-                shipment.deliveryAvailableAtMs - shipment.dispatchedAtMs >= MIN_MMOOMM_LOGISTICS_TRANSIT_DURATION_MS &&
-                shipment.deliveryAvailableAtMs - shipment.dispatchedAtMs <= MAX_MMOOMM_LOGISTICS_TRANSIT_DURATION_MS);
-        if (!deliveryTimeShapeValid) {
-            addIssue(['shipments', shipmentIndex, 'deliveryAvailableAtMs'], 'Delivery availability must be within the allowed transit duration after dispatch.');
-        }
-        const timeShapeValid = (shipment.status === 'reserved' &&
-            shipment.dispatchedAtMs === undefined &&
-            shipment.deliveredAtMs === undefined &&
-            shipment.cancelledAtMs === undefined) ||
-            (shipment.status === 'in_transit' &&
-                shipment.dispatchedAtMs !== undefined &&
-                shipment.dispatchedAtMs >= shipment.reservedAtMs &&
-                shipment.dispatchedAtMs < shipment.reservationExpiresAtMs &&
+        const recordedTransitDurationMs = storedDispatchTransitDuration(state.operations, shipment.shipmentId);
+        const deliveryAvailableAtMs = shipment.dispatchedAtMs === undefined || recordedTransitDurationMs === undefined
+            ? shipment.dispatchedAtMs
+            : addExact(shipment.dispatchedAtMs, recordedTransitDurationMs);
+        const deliveryDeadlineValid = shipment.dispatchedAtMs === undefined || recordedTransitDurationMs === undefined || deliveryAvailableAtMs !== null;
+        const timeShapeValid = deliveryDeadlineValid &&
+            ((shipment.status === 'reserved' &&
+                shipment.dispatchedAtMs === undefined &&
                 shipment.deliveredAtMs === undefined &&
                 shipment.cancelledAtMs === undefined) ||
-            (shipment.status === 'delivered' &&
-                shipment.dispatchedAtMs !== undefined &&
-                shipment.dispatchedAtMs >= shipment.reservedAtMs &&
-                shipment.dispatchedAtMs < shipment.reservationExpiresAtMs &&
-                shipment.deliveredAtMs !== undefined &&
-                shipment.deliveredAtMs >= Math.max(shipment.dispatchedAtMs, shipment.deliveryAvailableAtMs ?? shipment.dispatchedAtMs) &&
-                shipment.cancelledAtMs === undefined) ||
-            (shipment.status === 'cancelled' &&
-                shipment.deliveredAtMs === undefined &&
-                shipment.cancelledAtMs !== undefined &&
-                shipment.cancelledAtMs >= (shipment.dispatchedAtMs ?? shipment.reservedAtMs) &&
-                (shipment.dispatchedAtMs === undefined ||
-                    (shipment.dispatchedAtMs >= shipment.reservedAtMs && shipment.dispatchedAtMs < shipment.reservationExpiresAtMs)));
+                (shipment.status === 'in_transit' &&
+                    shipment.dispatchedAtMs !== undefined &&
+                    shipment.dispatchedAtMs >= shipment.reservedAtMs &&
+                    shipment.dispatchedAtMs < shipment.reservationExpiresAtMs &&
+                    shipment.deliveredAtMs === undefined &&
+                    shipment.cancelledAtMs === undefined) ||
+                (shipment.status === 'delivered' &&
+                    shipment.dispatchedAtMs !== undefined &&
+                    shipment.dispatchedAtMs >= shipment.reservedAtMs &&
+                    shipment.dispatchedAtMs < shipment.reservationExpiresAtMs &&
+                    shipment.deliveredAtMs !== undefined &&
+                    shipment.deliveredAtMs >= Math.max(shipment.dispatchedAtMs, deliveryAvailableAtMs ?? shipment.dispatchedAtMs) &&
+                    shipment.cancelledAtMs === undefined) ||
+                (shipment.status === 'cancelled' &&
+                    shipment.deliveredAtMs === undefined &&
+                    shipment.cancelledAtMs !== undefined &&
+                    shipment.cancelledAtMs >= (shipment.dispatchedAtMs ?? shipment.reservedAtMs) &&
+                    (shipment.dispatchedAtMs === undefined ||
+                        (shipment.dispatchedAtMs >= shipment.reservedAtMs && shipment.dispatchedAtMs < shipment.reservationExpiresAtMs))));
         if (!timeShapeValid)
             addIssue(['shipments', shipmentIndex], 'Shipment timestamps do not match its status.');
         const cargoItems = new Set();
@@ -243,6 +265,21 @@ export const mmoommLogisticsStateSchema = z
         }
         if (!shipmentIds.has(operation.shipmentId)) {
             addIssue(['operations', index, 'shipmentId'], 'Operation receipts must reference a retained shipment.');
+        }
+        try {
+            const fingerprint = JSON.parse(operation.requestFingerprint);
+            if (fingerprint &&
+                typeof fingerprint === 'object' &&
+                !Array.isArray(fingerprint) &&
+                fingerprint.type === 'dispatch' &&
+                fingerprint.shipmentId === operation.shipmentId &&
+                fingerprint.transitDurationMs !== undefined &&
+                !transitDurationSchema.safeParse(fingerprint.transitDurationMs).success) {
+                addIssue(['operations', index, 'requestFingerprint'], 'Recorded transit duration is invalid.');
+            }
+        }
+        catch {
+            // Historical operation fingerprints are opaque; malformed JSON is not used as a transit deadline.
         }
         operationIds.add(operation.operationId);
         operationRevisions.add(operation.revision);
@@ -338,7 +375,7 @@ export const createMmoommLogisticsState = (input) => {
     return Object.freeze({ ok: true, state });
 };
 const canonicalCargo = (cargo) => [...cargo].map((line) => ({ itemId: line.itemId, unitId: line.unitId, quantity: line.quantity })).sort(compareCargo);
-const commandFingerprint = (command) => JSON.stringify({
+const commandFingerprint = (command, transitDurationMs) => JSON.stringify({
     type: command.type,
     operationId: command.operationId,
     actorUserId: command.actorUserId,
@@ -346,7 +383,8 @@ const commandFingerprint = (command) => JSON.stringify({
     expectedRevision: command.expectedRevision,
     nowMs: command.nowMs,
     shipmentId: command.shipmentId,
-    ...(command.type === 'reserve' ? { destinationLocationId: command.destinationLocationId, cargo: canonicalCargo(command.cargo) } : {})
+    ...(command.type === 'reserve' ? { destinationLocationId: command.destinationLocationId, cargo: canonicalCargo(command.cargo) } : {}),
+    ...(command.type === 'dispatch' && transitDurationMs !== undefined ? { transitDurationMs } : {})
 });
 const activeReservedQuantities = (shipments) => {
     const reserved = new Map();
@@ -514,8 +552,13 @@ export const transitionMmoommLogisticsShipment = (inputState, inputCommand, inpu
         return failure('OWNER_MISMATCH');
     if (command.carrierId !== current.carrierId)
         return failure('CARRIER_SCOPE_MISMATCH');
-    const fingerprint = commandFingerprint(command);
     const previousOperation = current.operations.find((operation) => operation.operationId === command.operationId);
+    const fingerprintTransitDurationMs = command.type !== 'dispatch'
+        ? undefined
+        : previousOperation
+            ? storedDispatchTransitDuration(current.operations, command.shipmentId)
+            : transitDurationMs;
+    const fingerprint = commandFingerprint(command, fingerprintTransitDurationMs);
     if (previousOperation) {
         if (previousOperation.requestFingerprint !== fingerprint || previousOperation.shipmentId !== command.shipmentId) {
             return failure('OPERATION_ID_CONFLICT');
@@ -547,14 +590,12 @@ export const transitionMmoommLogisticsShipment = (inputState, inputCommand, inpu
             return failure('RESERVATION_EXPIRED');
         if (transitDurationMs === undefined)
             return failure('INVALID_POLICY_CONFIGURATION');
-        const deliveryAvailableAtMs = addExact(command.nowMs, transitDurationMs);
-        if (deliveryAvailableAtMs === null)
+        if (addExact(command.nowMs, transitDurationMs) === null)
             return failure('TIMESTAMP_OVERFLOW');
         const dispatched = freezeShipment({
             ...shipment,
             status: 'in_transit',
-            dispatchedAtMs: command.nowMs,
-            deliveryAvailableAtMs
+            dispatchedAtMs: command.nowMs
         });
         return commitTransition(current, command, fingerprint, shipment.shipmentId, { shipments: current.shipments.map((item) => (item.shipmentId === shipment.shipmentId ? dispatched : item)) }, [intentForShipment('dispatch_logistics_shipment', command, current, dispatched)]);
     }
@@ -563,14 +604,12 @@ export const transitionMmoommLogisticsShipment = (inputState, inputCommand, inpu
             return failure('INVALID_TRANSITION');
         if (command.nowMs < shipment.dispatchedAtMs)
             return failure('TIMESTAMP_OUT_OF_ORDER');
-        let deliveryAvailableAtMs = shipment.deliveryAvailableAtMs;
-        if (deliveryAvailableAtMs === undefined) {
-            if (transitDurationMs === undefined)
-                return failure('INVALID_POLICY_CONFIGURATION');
-            deliveryAvailableAtMs = addExact(shipment.dispatchedAtMs, transitDurationMs) ?? undefined;
-            if (deliveryAvailableAtMs === undefined)
-                return failure('TIMESTAMP_OVERFLOW');
-        }
+        const effectiveTransitDurationMs = storedDispatchTransitDuration(current.operations, shipment.shipmentId) ?? transitDurationMs;
+        if (effectiveTransitDurationMs === undefined)
+            return failure('INVALID_POLICY_CONFIGURATION');
+        const deliveryAvailableAtMs = addExact(shipment.dispatchedAtMs, effectiveTransitDurationMs);
+        if (deliveryAvailableAtMs === null)
+            return failure('TIMESTAMP_OVERFLOW');
         if (command.nowMs < deliveryAvailableAtMs)
             return failure('TRANSIT_NOT_COMPLETE');
         const inventory = updateInventoryForDelivery(current.inventory, shipment.cargo);
@@ -579,7 +618,6 @@ export const transitionMmoommLogisticsShipment = (inputState, inputCommand, inpu
         const delivered = freezeShipment({
             ...shipment,
             status: 'delivered',
-            deliveryAvailableAtMs,
             deliveredAtMs: command.nowMs
         });
         return commitTransition(current, command, fingerprint, shipment.shipmentId, {

@@ -125,6 +125,9 @@ const MAX_NAME_LENGTH = 120
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
+const isTransitNotCompleteRejection = (value: unknown): boolean =>
+  isRecord(value) && value.status === 409 && value.code === 'RUNTIME_LOGISTICS_TRANSIT_NOT_COMPLETE'
+
 const hasExactKeys = (value: Record<string, unknown>, keys: readonly string[]): boolean => {
   const actual = Object.keys(value).sort()
   const expected = [...keys].sort()
@@ -684,14 +687,22 @@ export const createMmoommLogisticsPanel = (options: {
     updateControlState()
     try {
       let acknowledged = false
+      let transitNotComplete = false
       try {
         const response = await client.execute(command)
         acknowledged = unwrapCompletedResult(response, command.operationId) !== null
-      } catch {
+      } catch (error) {
         acknowledged = false
+        transitNotComplete = isTransitNotCompleteRejection(error)
       }
       if (disposed) return
       if (!acknowledged) {
+        if (transitNotComplete) {
+          uncertainCommand = null
+          requiresRefresh = true
+          setStatus('logisticsTransitNotComplete', 'error')
+          return
+        }
         uncertainCommand = command
         setStatus('logisticsOperationUnconfirmed', 'error')
         return

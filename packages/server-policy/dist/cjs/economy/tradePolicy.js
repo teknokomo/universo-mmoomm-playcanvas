@@ -42,13 +42,25 @@ const parseSafeDecimalAmount = (value) => {
     return decimal;
 };
 const hasSafeAmountCoefficient = (value) => parseSafeDecimalAmount(value) !== null;
+const roundDecimalAmountToScale = (amount, targetScale) => {
+    if (amount.scale <= targetScale) {
+        return normalizeDecimalAmount(amount.coefficient * 10n ** BigInt(targetScale - amount.scale), targetScale);
+    }
+    const divisor = 10n ** BigInt(amount.scale - targetScale);
+    let coefficient = amount.coefficient / divisor;
+    const remainder = amount.coefficient % divisor;
+    if (remainder * 2n >= divisor)
+        coefficient += 1n;
+    return normalizeDecimalAmount(coefficient, targetScale);
+};
 const multiplySafeDecimalAmounts = (left, right) => {
     const leftDecimal = parseSafeDecimalAmount(left);
     const rightDecimal = parseSafeDecimalAmount(right);
     if (!leftDecimal || !rightDecimal)
         return null;
-    const product = normalizeDecimalAmount(leftDecimal.coefficient * rightDecimal.coefficient, leftDecimal.scale + rightDecimal.scale);
-    if (product.coefficient <= 0n || product.coefficient > MAX_SAFE_DECIMAL_COEFFICIENT || product.scale > MAX_MARKET_TOTAL_PRICE_SCALE) {
+    const exactProduct = normalizeDecimalAmount(leftDecimal.coefficient * rightDecimal.coefficient, leftDecimal.scale + rightDecimal.scale);
+    const product = roundDecimalAmountToScale(exactProduct, MAX_MARKET_TOTAL_PRICE_SCALE);
+    if (product.coefficient <= 0n || product.coefficient > MAX_SAFE_DECIMAL_COEFFICIENT) {
         return null;
     }
     const value = Number(`${product.coefficient}e-${product.scale}`);

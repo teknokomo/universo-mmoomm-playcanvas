@@ -34,6 +34,9 @@ export type MmoommMarketCommand = {
 export interface MmoommBrowserMarketClient {
     execute(command: MmoommMarketCommand): Promise<unknown>;
     createOperationId(): string;
+    loadPendingMutation(): unknown;
+    persistPendingMutation(command: MarketMutationCommand): void;
+    clearPendingMutation(): void;
     dispose(): void;
 }
 export interface MmoommMarketPanelHandle {
@@ -82,6 +85,7 @@ export type MarketMutationCommand = Extract<MmoommMarketCommand, {
 }>;
 export declare const MAX_MARKET_ORDER_QUANTITY = 1000000;
 export declare const PRICE_UNITS_PER_CURRENCY_UNIT = 1000;
+export declare const isMarketMutationCommand: (value: unknown) => value is MarketMutationCommand;
 export declare const isMarketSnapshot: (value: unknown) => value is MarketSnapshot;
 export declare const isMarketMutationResult: (value: unknown, command: MarketMutationCommand) => boolean;
 /** Parse user-facing decimal currency text into exact integer thousandths, without floating-point rounding. */

@@ -153,6 +153,40 @@ describe('MMOOMM trade policy', () => {
     })
   })
 
+  it('rounds fractional totals to the host money scale before validating the posting amount', () => {
+    expect(
+      evaluateMmoommTrade(
+        tradeInput({
+          request: { nomenclatureCode: 'FUEL', quantity: 0.5 },
+          marketEntry: { nomenclatureCode: 'FUEL', side: 'buy', price: 0.001 },
+          walletBalance: 1,
+          cargoUsedKg: 0,
+          maxCargoMassKg: 1
+        })
+      )
+    ).toEqual({
+      ok: true,
+      value: {
+        operationTypeCode: 'Buy',
+        operationKind: 'Buy',
+        quantity: 0.5,
+        unitPrice: 0.001,
+        totalPrice: 0.001
+      }
+    })
+    expect(
+      evaluateMmoommTrade(
+        tradeInput({
+          request: { nomenclatureCode: 'FUEL', quantity: 0.5 },
+          marketEntry: { nomenclatureCode: 'FUEL', side: 'buy', price: 0.0008 },
+          walletBalance: 1,
+          cargoUsedKg: 0,
+          maxCargoMassKg: 1
+        })
+      )
+    ).toEqual({ ok: false, code: 'ECONOMY_INVALID_QUANTITY' })
+  })
+
   it('rejects trading outside a station or at a disabled market', () => {
     expect(evaluateMmoommTrade(tradeInput({ atStation: false }))).toEqual({
       ok: false,

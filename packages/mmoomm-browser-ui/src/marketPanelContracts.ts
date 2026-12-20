@@ -44,6 +44,9 @@ export type MmoommMarketCommand = {
 export interface MmoommBrowserMarketClient {
   execute(command: MmoommMarketCommand): Promise<unknown>
   createOperationId(): string
+  loadPendingMutation(): unknown
+  persistPendingMutation(command: MarketMutationCommand): void
+  clearPendingMutation(): void
   dispose(): void
 }
 
@@ -94,6 +97,45 @@ const UNIT_CODE_PATTERN = /^[A-Za-z][A-Za-z0-9_-]{0,31}$/u
 const INTEGER_STRING_PATTERN = /^(0|[1-9][0-9]{0,18})$/u
 const MAX_SIGNED_INT64 = 9_223_372_036_854_775_807n
 const UUID_V7_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu
+
+export const isMarketMutationCommand = (value: unknown): value is MarketMutationCommand => {
+  if (
+    !isRecord(value) ||
+    !hasExactKeys(value, ['contractVersion', 'operationId', 'scope', 'commandName', 'payload']) ||
+    value.contractVersion !== 1 ||
+    value.scope !== 'runtime' ||
+    !isUuidV7(value.operationId) ||
+    !isRecord(value.payload)
+  ) {
+    return false
+  }
+  if (value.commandName === 'mmoomm.market.order.cancel') {
+    return hasExactKeys(value.payload, ['orderId']) && isUuidV7(value.payload.orderId)
+  }
+  if (value.commandName !== 'mmoomm.market.order.place') return false
+
+  const payload = value.payload
+  const organizationOrder = payload.accountType === 'organization'
+  if (
+    !hasExactKeys(
+      payload,
+      organizationOrder
+        ? ['accountType', 'organizationId', 'side', 'itemCode', 'quantity', 'limitPriceUnits']
+        : ['accountType', 'side', 'itemCode', 'quantity', 'limitPriceUnits']
+    ) ||
+    (payload.accountType !== 'player' && payload.accountType !== 'organization') ||
+    (organizationOrder && !isUuidV7(payload.organizationId)) ||
+    (payload.side !== 'buy' && payload.side !== 'sell') ||
+    typeof payload.itemCode !== 'string' ||
+    !CODE_PATTERN.test(payload.itemCode) ||
+    !isPositiveSafeInteger(payload.quantity) ||
+    payload.quantity > MAX_MARKET_ORDER_QUANTITY ||
+    !isPositiveSafeInteger(payload.limitPriceUnits)
+  ) {
+    return false
+  }
+  return true
+}
 
 const isLocalizedName = (value: unknown): value is LocalizedName =>
   isRecord(value) && hasExactKeys(value, ['en', 'ru']) && isVisibleText(value.en, 1, 120) && isVisibleText(value.ru, 1, 120)

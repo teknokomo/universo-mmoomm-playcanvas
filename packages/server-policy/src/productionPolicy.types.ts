@@ -52,7 +52,7 @@ export type MmoommProductionJob = MmoommProductionScope &
   Readonly<{
     jobId: string
     status: MmoommProductionJobStatus
-    assumptionsVersion: number
+    assumptionsVersion?: number
     plan: MmoommProductionPlan
     recipes: readonly MmoommProductionRecipeSnapshot[]
     requiredInputs: readonly MmoommProductionQuantity[]

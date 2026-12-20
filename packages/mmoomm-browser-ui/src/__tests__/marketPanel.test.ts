@@ -26,7 +26,13 @@ const envelope = (command: { operationId: string }, result: unknown) => ({
 const mounted: Array<{ container: HTMLElement; handle: MmoommMarketPanelHandle }> = []
 let operationCounter = 501
 
-const mountPanel = (locale: 'en' | 'ru' = 'en', organizationRoles: readonly ('owner' | 'manager' | 'member')[] = []) => {
+type PendingMarketMutationStore = { value: unknown }
+
+const mountPanel = (
+  locale: 'en' | 'ru' = 'en',
+  organizationRoles: readonly ('owner' | 'manager' | 'member')[] = [],
+  pendingStore: PendingMarketMutationStore = { value: null }
+) => {
   const container = document.createElement('div')
   document.body.append(container)
   const commands: MmoommMarketCommand[] = []
@@ -94,6 +100,13 @@ const mountPanel = (locale: 'en' | 'ru' = 'en', organizationRoles: readonly ('ow
   const client: MmoommBrowserMarketClient = {
     execute: marketExecute,
     createOperationId: () => '019b0000-0000-7000-8000-' + String(operationCounter++).padStart(12, '0'),
+    loadPendingMutation: () => pendingStore.value,
+    persistPendingMutation: (command) => {
+      pendingStore.value = command
+    },
+    clearPendingMutation: () => {
+      pendingStore.value = null
+    },
     dispose: vi.fn()
   }
   let organizationClient: MmoommBrowserOrganizationClient | null = null
@@ -123,7 +136,7 @@ const mountPanel = (locale: 'en' | 'ru' = 'en', organizationRoles: readonly ('ow
     locale
   })
   mounted.push({ container, handle })
-  return { container, handle, client, organizationClient, marketExecute, commands, organizationCommands }
+  return { container, handle, client, organizationClient, marketExecute, commands, organizationCommands, pendingStore }
 }
 
 const actionButton = (container: HTMLElement, action: string): HTMLButtonElement | null =>
@@ -338,6 +351,72 @@ describe('MMOOMM market panel', () => {
     expect(attempts).toHaveLength(2)
     expect(attempts[0]).toBe(attempts[1])
     expect(actionButton(panel.container, 'retry')?.hidden).toBe(true)
+  })
+
+  it.each([401, 429])('restores a pending order after remount and keeps it after a %s retry refusal', async (status) => {
+    const pendingStore: PendingMarketMutationStore = { value: null }
+    const firstPanel = mountPanel('en', [], pendingStore)
+    await waitForReady(firstPanel.container)
+    const quantity = firstPanel.container.querySelector<HTMLInputElement>('input[aria-label="Quantity"]')
+    const price = firstPanel.container.querySelector<HTMLInputElement>('input[aria-label="Limit price per item"]')
+    if (!quantity || !price) throw new Error('Market order inputs were not rendered.')
+    quantity.value = '1'
+    quantity.dispatchEvent(new Event('input', { bubbles: true }))
+    price.value = '2'
+    price.dispatchEvent(new Event('input', { bubbles: true }))
+    firstPanel.marketExecute.mockRejectedValueOnce(new Error('Order acknowledgement unavailable.'))
+    actionButton(firstPanel.container, 'place')?.click()
+    await vi.waitFor(() => expect(actionButton(firstPanel.container, 'retry')?.hidden).toBe(false))
+    expect(pendingStore.value).toMatchObject({ commandName: 'mmoomm.market.order.place' })
+
+    firstPanel.handle.dispose()
+    firstPanel.container.remove()
+    const restoredPanel = mountPanel('en', [], pendingStore)
+    await vi.waitFor(() => {
+      expect(actionButton(restoredPanel.container, 'retry')?.hidden).toBe(false)
+      expect(restoredPanel.container.querySelector('[role="status"]')?.textContent).toBe(
+        'The market operation could not be confirmed. Retry the same operation safely.'
+      )
+    })
+    restoredPanel.marketExecute.mockRejectedValueOnce(
+      Object.assign(new Error('Original operation status is still unknown.'), { status, code: 'MARKET_REPLAY_UNAVAILABLE' })
+    )
+    actionButton(restoredPanel.container, 'retry')?.click()
+    await vi.waitFor(() =>
+      expect(restoredPanel.container.querySelector('[role="alert"]')?.textContent).toBe(
+        'The market operation could not be confirmed. Retry the same operation safely.'
+      )
+    )
+    expect(actionButton(restoredPanel.container, 'retry')?.hidden).toBe(false)
+    expect(pendingStore.value).toMatchObject({ commandName: 'mmoomm.market.order.place' })
+
+    actionButton(restoredPanel.container, 'retry')?.click()
+    await waitForReady(restoredPanel.container)
+    expect(restoredPanel.commands.filter((command) => command.commandName === 'mmoomm.market.order.place')).toHaveLength(1)
+    expect(pendingStore.value).toBeNull()
+  })
+
+  it('does not send a market order when its pending command cannot be stored', async () => {
+    const panel = mountPanel()
+    await waitForReady(panel.container)
+    const quantity = panel.container.querySelector<HTMLInputElement>('input[aria-label="Quantity"]')
+    const price = panel.container.querySelector<HTMLInputElement>('input[aria-label="Limit price per item"]')
+    if (!quantity || !price) throw new Error('Market order inputs were not rendered.')
+    quantity.value = '1'
+    quantity.dispatchEvent(new Event('input', { bubbles: true }))
+    price.value = '2'
+    price.dispatchEvent(new Event('input', { bubbles: true }))
+    vi.spyOn(panel.client, 'persistPendingMutation').mockImplementation(() => {
+      throw new Error('Storage unavailable.')
+    })
+
+    actionButton(panel.container, 'place')?.click()
+    await vi.waitFor(() =>
+      expect(panel.container.querySelector('[role="alert"]')?.textContent).toBe(
+        'A pending market operation cannot be safely restored. Resolve browser storage access before trading.'
+      )
+    )
+    expect(panel.commands.some((command) => command.commandName === 'mmoomm.market.order.place')).toBe(false)
   })
 
   it.each([

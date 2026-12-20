@@ -22,7 +22,7 @@ const isValidCommand = (value) => {
         hasOnlyKeys(value, [...baseKeys, 'jobId']) &&
         isUuidV7(value.jobId));
 };
-const commandFingerprint = (command, plan, pilotSkillEffects) => JSON.stringify({
+const commandFingerprint = (command, plan, pilotSkillEffects, assumptionsVersion) => JSON.stringify({
     type: command.type,
     operationId: command.operationId,
     actorUserId: command.actorUserId,
@@ -34,7 +34,7 @@ const commandFingerprint = (command, plan, pilotSkillEffects) => JSON.stringify(
     ...(command.type === 'reserve'
         ? {
             plan,
-            assumptionsVersion: MMOOMM_PRODUCTION_ASSUMPTIONS_VERSION,
+            ...(assumptionsVersion !== undefined ? { assumptionsVersion } : {}),
             ...(pilotSkillEffects ? { productionSpeedBonusBps: pilotSkillEffects.productionSpeedBonusBps } : {})
         }
         : {})
@@ -225,7 +225,7 @@ export const transitionMmoommProductionJob = (input, command, pilotSkillEffects)
             if (!replayPlan.ok)
                 return failure('OPERATION_ID_CONFLICT');
         }
-        const replayFingerprint = commandFingerprint(command, replayPlan?.ok ? replayPlan.plan : undefined, pilotSkillEffects);
+        const replayFingerprint = commandFingerprint(command, replayPlan?.ok ? replayPlan.plan : undefined, pilotSkillEffects, existingJob.assumptionsVersion);
         if (replayFingerprint.length > MAX_PRODUCTION_OPERATION_FINGERPRINT_LENGTH ||
             existingOperation.requestFingerprint !== replayFingerprint) {
             return failure('OPERATION_ID_CONFLICT');
@@ -238,7 +238,7 @@ export const transitionMmoommProductionJob = (input, command, pilotSkillEffects)
         if (!plan.ok)
             return failure(plan.code);
     }
-    const fingerprint = commandFingerprint(command, plan?.ok ? plan.plan : undefined, pilotSkillEffects);
+    const fingerprint = commandFingerprint(command, plan?.ok ? plan.plan : undefined, pilotSkillEffects, command.type === 'reserve' ? MMOOMM_PRODUCTION_ASSUMPTIONS_VERSION : undefined);
     if (fingerprint.length > MAX_PRODUCTION_OPERATION_FINGERPRINT_LENGTH)
         return failure('INVALID_COMMAND');
     if (command.expectedRevision !== current.revision)

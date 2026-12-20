@@ -657,6 +657,12 @@ describe('MMOOMM production policy', () => {
         jobs: [{ ...reserved.job, assumptionsVersion: MMOOMM_PRODUCTION_ASSUMPTIONS_VERSION + 1 }]
       })
     ).toBe('INVALID_STATE')
+    expect(
+      validateState({
+        ...reserved.state,
+        jobs: [{ ...reserved.job, assumptionsVersion: MMOOMM_PRODUCTION_ASSUMPTIONS_VERSION - 1 }]
+      })
+    ).toBe('INVALID_STATE')
 
     expect(transitionMmoommProductionJob(reserved.state, command)).toMatchObject({
       ok: true,
@@ -667,6 +673,25 @@ describe('MMOOMM production policy', () => {
     })
     const storedFingerprint = JSON.parse(reserved.state.operations[0]!.requestFingerprint) as Record<string, unknown>
     expect(storedFingerprint.assumptionsVersion).toBe(MMOOMM_PRODUCTION_ASSUMPTIONS_VERSION)
+
+    const legacyJob = { ...reserved.job }
+    delete legacyJob.assumptionsVersion
+    const legacyFingerprint = { ...storedFingerprint }
+    delete legacyFingerprint.assumptionsVersion
+    const legacyState = {
+      ...reserved.state,
+      jobs: [legacyJob],
+      operations: reserved.state.operations.map((operation) =>
+        operation.operationId === command.operationId ? { ...operation, requestFingerprint: JSON.stringify(legacyFingerprint) } : operation
+      )
+    }
+    expect(validateState(legacyState)).toBeNull()
+    expect(transitionMmoommProductionJob(legacyState, command)).toMatchObject({
+      ok: true,
+      changed: false,
+      replayed: true,
+      hostCommands: []
+    })
 
     const staleAssumptionsState = {
       ...reserved.state,

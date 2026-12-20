@@ -52,7 +52,6 @@ declare const logisticsShipmentSchema: z.ZodObject<{
     reservedAtMs: z.ZodNumber;
     reservationExpiresAtMs: z.ZodNumber;
     dispatchedAtMs: z.ZodOptional<z.ZodNumber>;
-    deliveryAvailableAtMs: z.ZodOptional<z.ZodNumber>;
     deliveredAtMs: z.ZodOptional<z.ZodNumber>;
     cancelledAtMs: z.ZodOptional<z.ZodNumber>;
 }, z.core.$strict>;
@@ -99,7 +98,6 @@ export declare const mmoommLogisticsStateSchema: z.ZodObject<{
         reservedAtMs: z.ZodNumber;
         reservationExpiresAtMs: z.ZodNumber;
         dispatchedAtMs: z.ZodOptional<z.ZodNumber>;
-        deliveryAvailableAtMs: z.ZodOptional<z.ZodNumber>;
         deliveredAtMs: z.ZodOptional<z.ZodNumber>;
         cancelledAtMs: z.ZodOptional<z.ZodNumber>;
     }, z.core.$strict>>;
@@ -147,7 +145,6 @@ export declare const mmoommLogisticsSnapshotSchema: z.ZodObject<{
         reservedAtMs: z.ZodNumber;
         reservationExpiresAtMs: z.ZodNumber;
         dispatchedAtMs: z.ZodOptional<z.ZodNumber>;
-        deliveryAvailableAtMs: z.ZodOptional<z.ZodNumber>;
         deliveredAtMs: z.ZodOptional<z.ZodNumber>;
         cancelledAtMs: z.ZodOptional<z.ZodNumber>;
     }, z.core.$strict>>>;
