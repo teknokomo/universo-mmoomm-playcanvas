@@ -14,7 +14,7 @@ const handles: Array<{ dispose(): void }> = []
 const restoreProperties: Array<() => void> = []
 const conversationId = '018f0000-0000-7000-8000-000000000001'
 const providerApplicationId = '018f0000-0000-7000-8000-000000000002'
-const participantId = '018f0000-0000-7000-8000-000000000003'
+const participantId = '018f0000-0000-4000-8000-000000000003'
 const joinedAt = '2026-12-06T10:00:00.000Z'
 const defaultParticipant: MmoommRingoParticipant = { userId: participantId, displayName: 'Mira', joinedAt }
 
@@ -256,6 +256,18 @@ describe('Ringo panel', () => {
     expect(container.textContent).toContain('Participant added to the conversation.')
     expect(container.textContent).not.toContain(participantId)
     expect(container.textContent).not.toContain(conversationId)
+  })
+
+  it('loads existing participants with externally managed UUID v4 user identifiers', async () => {
+    const client = createClient()
+    client.listParticipants = vi.fn(async () => ({ items: [defaultParticipant], nextCursor: null }))
+
+    const { container } = await mountPanel(client)
+
+    expect(client.listParticipants).toHaveBeenCalledWith({ conversationId, cursor: null, limit: 100 })
+    expect(container.textContent).toContain('Mira')
+    expect(container.textContent).not.toContain(participantId)
+    expect(container.textContent).not.toContain('Participants could not be loaded')
   })
 
   it.each([
