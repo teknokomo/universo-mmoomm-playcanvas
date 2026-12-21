@@ -1,2 +1,2 @@
-export * from './mmoommRuntimeMetadata.d.ts';
+export * from './mmoommRuntimeMetadata.js';
 //# sourceMappingURL=index.d.ts.map

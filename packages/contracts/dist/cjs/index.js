@@ -23,6 +23,7 @@ __exportStar(require("./exploration"), exports);
 __exportStar(require("./pilotSkills"), exports);
 __exportStar(require("./playcanvas/mmoommRuntimeMetadata"), exports);
 __exportStar(require("./structurePlacement"), exports);
+__exportStar(require("./production"), exports);
 __exportStar(require("./shipIntegrity"), exports);
 __exportStar(require("./colyseus"), exports);
 //# sourceMappingURL=index.js.map

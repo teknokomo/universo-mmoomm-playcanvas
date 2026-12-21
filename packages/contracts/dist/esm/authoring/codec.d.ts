@@ -1,5 +1,5 @@
-import type { MmoommAuthoringBundle } from './bundle.d.ts';
-import type { MmoommGeneratorPlan } from './generator.d.ts';
+import type { MmoommAuthoringBundle } from './bundle.js';
+import type { MmoommGeneratorPlan } from './generator.js';
 /** Sole JSON serializer for authoring values: recursive code-unit key order, unchanged array order. */
 export declare const canonicalizeMmoommJson: (value: unknown) => string;
 /** Bundle/plan convenience wrapper; all serialization remains in the canonical authoring codec. */

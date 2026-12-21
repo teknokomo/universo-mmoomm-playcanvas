@@ -1,3 +1,3 @@
-export * from './economyRuntime.d.ts';
-export * from './orderBook.d.ts';
+export * from './economyRuntime.js';
+export * from './orderBook.js';
 //# sourceMappingURL=index.d.ts.map

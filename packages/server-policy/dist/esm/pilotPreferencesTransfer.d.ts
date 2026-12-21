@@ -1,5 +1,5 @@
 import * as z from 'zod';
-import { mmoommOnboardingStateSchema } from './onboardingPolicy.d.ts';
+import { mmoommOnboardingStateSchema } from './onboardingPolicy.js';
 export declare const mmoommPilotPreferencesTransferRecordSchema: z.ZodObject<{
     profileId: z.ZodUUID;
     ownerUserId: z.ZodUUID;

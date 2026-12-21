@@ -1,3 +1,4 @@
+import { MMOOMM_PRODUCTION_ASSUMPTIONS_VERSION } from '@teknokomo/mmoomm-contracts';
 import { localized } from './widgetControllerText.js';
 const PRODUCTION_UUID_V7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
 const PRODUCTION_IDENTIFIER = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/u;
@@ -6,7 +7,6 @@ const PRODUCTION_RETRY_DELAYS_MS = [120, 320];
 const PRODUCTION_MAX_STEPS = 128;
 const PRODUCTION_MAX_DEPENDENCIES_PER_STEP = 128;
 const PRODUCTION_MAX_BATCHES = 1_000_000;
-const PRODUCTION_MAX_OPERATION_FINGERPRINT_CHARS = 65_536;
 const isRecord = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
 const productionText = (key, en, ru, values) => ({
     key: 'playcanvasCanvas.production.' + key,
@@ -121,28 +121,6 @@ const readStoredProductionPlan = (value) => {
         return null;
     return steps;
 };
-const readProductionAssumptionsVersion = (operations, jobId) => {
-    for (const operation of operations) {
-        if (!isRecord(operation) || operation.jobId !== jobId || typeof operation.requestFingerprint !== 'string')
-            continue;
-        if (operation.requestFingerprint.length > PRODUCTION_MAX_OPERATION_FINGERPRINT_CHARS)
-            continue;
-        try {
-            const fingerprint = JSON.parse(operation.requestFingerprint);
-            if (isRecord(fingerprint) &&
-                fingerprint.type === 'reserve' &&
-                fingerprint.jobId === jobId &&
-                Number.isSafeInteger(fingerprint.assumptionsVersion) &&
-                fingerprint.assumptionsVersion > 0) {
-                return fingerprint.assumptionsVersion;
-            }
-        }
-        catch {
-            continue;
-        }
-    }
-    return undefined;
-};
 const readProductionState = (value) => {
     if (typeof value !== 'string')
         return null;
@@ -191,14 +169,6 @@ const readProductionState = (value) => {
             return null;
         recipes.push({ recipeId: candidate.recipeId, outputCount: candidate.outputs.length, durationMs });
     }
-    const assumptionsVersionByJobId = new Map();
-    for (const operation of parsed.operations) {
-        if (!isRecord(operation) || typeof operation.jobId !== 'string')
-            continue;
-        const assumptionsVersion = readProductionAssumptionsVersion([operation], operation.jobId);
-        if (assumptionsVersion !== undefined)
-            assumptionsVersionByJobId.set(operation.jobId, assumptionsVersion);
-    }
     const allowedStatuses = ['reserved', 'running', 'recovering', 'completed', 'cancelled'];
     const jobs = [];
     for (const candidate of parsed.jobs) {
@@ -214,16 +184,15 @@ const readProductionState = (value) => {
         if (candidate.ownerUserId !== ownerUserId || candidate.facilityId !== facilityId || candidate.worldId !== worldId)
             continue;
         const plan = readStoredProductionPlan(candidate.plan);
-        const assumptionsVersion = Number.isSafeInteger(candidate.assumptionsVersion) && candidate.assumptionsVersion > 0
-            ? candidate.assumptionsVersion
-            : assumptionsVersionByJobId.get(candidate.jobId);
+        if (candidate.assumptionsVersion !== MMOOMM_PRODUCTION_ASSUMPTIONS_VERSION)
+            continue;
         jobs.push({
             jobId: candidate.jobId,
             status: candidate.status,
             reservedAtMs,
             reservationExpiresAtMs,
             ...(plan ? { plan } : {}),
-            ...(assumptionsVersion !== undefined ? { assumptionsVersion } : {})
+            assumptionsVersion: MMOOMM_PRODUCTION_ASSUMPTIONS_VERSION
         });
     }
     return { ownerUserId, facilityId, worldId, revision, recipes, jobs };
@@ -321,7 +290,7 @@ export const createMmoommProductionManager = (options) => {
                 jobId: reportedJob.jobId,
                 status: reportedJob.status,
                 ...(reportedJob.plan ? { plan: reportedJob.plan } : {}),
-                ...(reportedJob.assumptionsVersion !== undefined ? { assumptionsVersion: reportedJob.assumptionsVersion } : {})
+                assumptionsVersion: reportedJob.assumptionsVersion
             });
         }
         else if (reportedJob?.productionStateId === record.productionStateId) {
@@ -331,7 +300,7 @@ export const createMmoommProductionManager = (options) => {
                     ...jobs[index],
                     status: reportedJob.status,
                     ...(reportedJob.plan ? { plan: reportedJob.plan } : {}),
-                    ...(reportedJob.assumptionsVersion !== undefined ? { assumptionsVersion: reportedJob.assumptionsVersion } : {})
+                    assumptionsVersion: reportedJob.assumptionsVersion
                 };
             }
         }
@@ -440,6 +409,7 @@ export const createMmoommProductionManager = (options) => {
                 });
             }
             records = nextRecords;
+            reportedJob = null;
             loaded = true;
             canInitializeFactory = false;
             const previousSelectedStateId = selectedStateId;
@@ -679,14 +649,16 @@ export const createMmoommProductionManager = (options) => {
             if (!('revision' in result) || !('status' in result))
                 throw new Error('PRODUCTION_COMMAND_RESPONSE_INVALID');
             targetRecord.revision = result.revision;
-            const savedPlan = action === 'reserve' ? planSteps.map((step) => ({ ...step, dependsOnStepIds: [...step.dependsOnStepIds] })) : selectedJob()?.plan;
-            const savedAssumptionsVersion = action === 'reserve' ? undefined : selectedJob()?.assumptionsVersion;
+            const savedPlan = action === 'reserve' ? planSteps.map((step) => ({ ...step, dependsOnStepIds: [...step.dependsOnStepIds] })) : job?.plan;
+            const savedAssumptionsVersion = action === 'reserve' ? MMOOMM_PRODUCTION_ASSUMPTIONS_VERSION : job?.assumptionsVersion;
+            if (savedAssumptionsVersion === undefined)
+                throw new Error('PRODUCTION_JOB_DISAPPEARED');
             const nextReportedJob = {
                 productionStateId: targetRecord.productionStateId,
                 jobId: String(command.payload.jobId),
                 status: result.status,
                 ...(savedPlan ? { plan: savedPlan } : {}),
-                ...(savedAssumptionsVersion !== undefined ? { assumptionsVersion: savedAssumptionsVersion } : {})
+                assumptionsVersion: savedAssumptionsVersion
             };
             reportedJob = nextReportedJob;
             if (action === 'reserve')

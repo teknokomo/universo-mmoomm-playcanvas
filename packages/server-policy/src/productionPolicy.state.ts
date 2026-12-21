@@ -120,7 +120,7 @@ const validateJobShape = (value: unknown, state: MmoommProductionState): value i
       value.status !== 'recovering' &&
       value.status !== 'completed' &&
       value.status !== 'cancelled') ||
-    (value.assumptionsVersion !== undefined && value.assumptionsVersion !== MMOOMM_PRODUCTION_ASSUMPTIONS_VERSION) ||
+    value.assumptionsVersion !== MMOOMM_PRODUCTION_ASSUMPTIONS_VERSION ||
     !Array.isArray(value.recipes) ||
     value.recipes.length === 0 ||
     value.recipes.length > MAX_PRODUCTION_STEPS ||

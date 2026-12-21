@@ -128,8 +128,8 @@
   ],
   "scripts": {
     "build": "turbo run build && node tools/bundle/build-cli.mjs && node tools/bundle/build-node-adapter.mjs",
-    "test": "turbo run test && node tools/bundle/build-cli.mjs && node tools/bundle/build-node-adapter.mjs && node --disable-warning=ExperimentalWarning --experimental-strip-types --test tools/bundle/*.test.mjs tools/write-back/*.test.mjs",
-    "test:fast": "turbo run test lint typecheck && node tools/bundle/build-cli.mjs && node tools/bundle/build-node-adapter.mjs && node --disable-warning=ExperimentalWarning --experimental-strip-types --test tools/bundle/*.test.mjs tools/write-back/*.test.mjs",
+    "test": "turbo run test && node tools/bundle/build-cli.mjs && node tools/bundle/build-node-adapter.mjs && node --test scripts/build-package-esm-extensions.test.mjs && node --disable-warning=ExperimentalWarning --experimental-strip-types --test tools/bundle/*.test.mjs tools/write-back/*.test.mjs",
+    "test:fast": "turbo run test lint typecheck && node tools/bundle/build-cli.mjs && node tools/bundle/build-node-adapter.mjs && node --test scripts/build-package-esm-extensions.test.mjs && node --disable-warning=ExperimentalWarning --experimental-strip-types --test tools/bundle/*.test.mjs tools/write-back/*.test.mjs",
     "test:bundle": "pnpm --filter @teknokomo/mmoomm-contracts build && pnpm --filter @teknokomo/mmoomm-runtime build && pnpm --filter @teknokomo/mmoomm-server-policy build && pnpm --filter @teknokomo/mmoomm-browser-ui build && node tools/bundle/build-cli.mjs && node tools/bundle/build-node-adapter.mjs && node --test tools/bundle/*.test.mjs",
     "test:write-back": "node tools/bundle/build-cli.mjs && node --disable-warning=ExperimentalWarning --experimental-strip-types --test tools/write-back/*.test.mjs",
     "build:browser-ui": "pnpm --filter @teknokomo/mmoomm-browser-ui build",

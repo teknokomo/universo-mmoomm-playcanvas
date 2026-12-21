@@ -4,6 +4,7 @@ import type {
   PlayCanvasWidgetDialogSection,
   PlayCanvasWidgetText
 } from '@teknokomo/platformo-react-contracts/playcanvas/host'
+import { MMOOMM_PRODUCTION_ASSUMPTIONS_VERSION } from '@teknokomo/mmoomm-contracts'
 import { localized } from './widgetControllerText.js'
 
 type ProductionJobStatus = 'reserved' | 'running' | 'recovering' | 'completed' | 'cancelled'
@@ -38,7 +39,7 @@ interface ProductionJob {
   reservedAtMs?: number
   reservationExpiresAtMs?: number
   plan?: readonly ProductionPlanStep[]
-  assumptionsVersion?: number
+  assumptionsVersion: number
 }
 
 interface ProductionState {
@@ -85,7 +86,6 @@ const PRODUCTION_RETRY_DELAYS_MS = [120, 320] as const
 const PRODUCTION_MAX_STEPS = 128
 const PRODUCTION_MAX_DEPENDENCIES_PER_STEP = 128
 const PRODUCTION_MAX_BATCHES = 1_000_000
-const PRODUCTION_MAX_OPERATION_FINGERPRINT_CHARS = 65_536
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
@@ -205,28 +205,6 @@ const readStoredProductionPlan = (value: unknown): readonly ProductionPlanStep[]
   return steps
 }
 
-const readProductionAssumptionsVersion = (operations: readonly unknown[], jobId: string): number | undefined => {
-  for (const operation of operations) {
-    if (!isRecord(operation) || operation.jobId !== jobId || typeof operation.requestFingerprint !== 'string') continue
-    if (operation.requestFingerprint.length > PRODUCTION_MAX_OPERATION_FINGERPRINT_CHARS) continue
-    try {
-      const fingerprint: unknown = JSON.parse(operation.requestFingerprint)
-      if (
-        isRecord(fingerprint) &&
-        fingerprint.type === 'reserve' &&
-        fingerprint.jobId === jobId &&
-        Number.isSafeInteger(fingerprint.assumptionsVersion) &&
-        (fingerprint.assumptionsVersion as number) > 0
-      ) {
-        return fingerprint.assumptionsVersion as number
-      }
-    } catch {
-      continue
-    }
-  }
-  return undefined
-}
-
 const readProductionState = (value: unknown): ProductionState | null => {
   if (typeof value !== 'string') return null
   let parsed: unknown
@@ -275,12 +253,6 @@ const readProductionState = (value: unknown): ProductionState | null => {
     if (durationMs === null || durationMs === 0) return null
     recipes.push({ recipeId: candidate.recipeId, outputCount: candidate.outputs.length, durationMs })
   }
-  const assumptionsVersionByJobId = new Map<string, number>()
-  for (const operation of parsed.operations) {
-    if (!isRecord(operation) || typeof operation.jobId !== 'string') continue
-    const assumptionsVersion = readProductionAssumptionsVersion([operation], operation.jobId)
-    if (assumptionsVersion !== undefined) assumptionsVersionByJobId.set(operation.jobId, assumptionsVersion)
-  }
   const allowedStatuses: readonly ProductionJobStatus[] = ['reserved', 'running', 'recovering', 'completed', 'cancelled']
   const jobs: ProductionJob[] = []
   for (const candidate of parsed.jobs) {
@@ -296,17 +268,14 @@ const readProductionState = (value: unknown): ProductionState | null => {
     if (reservedAtMs === null || reservationExpiresAtMs === null) continue
     if (candidate.ownerUserId !== ownerUserId || candidate.facilityId !== facilityId || candidate.worldId !== worldId) continue
     const plan = readStoredProductionPlan(candidate.plan)
-    const assumptionsVersion =
-      Number.isSafeInteger(candidate.assumptionsVersion) && (candidate.assumptionsVersion as number) > 0
-        ? (candidate.assumptionsVersion as number)
-        : assumptionsVersionByJobId.get(candidate.jobId)
+    if (candidate.assumptionsVersion !== MMOOMM_PRODUCTION_ASSUMPTIONS_VERSION) continue
     jobs.push({
       jobId: candidate.jobId,
       status: candidate.status as ProductionJobStatus,
       reservedAtMs,
       reservationExpiresAtMs,
       ...(plan ? { plan } : {}),
-      ...(assumptionsVersion !== undefined ? { assumptionsVersion } : {})
+      assumptionsVersion: MMOOMM_PRODUCTION_ASSUMPTIONS_VERSION
     })
   }
   return { ownerUserId, facilityId, worldId, revision, recipes, jobs }
@@ -356,7 +325,7 @@ export const createMmoommProductionManager = (options: ProductionManagerOptions)
     jobId: string
     status: ProductionJobStatus
     plan?: readonly ProductionPlanStep[]
-    assumptionsVersion?: number
+    assumptionsVersion: number
   } | null = null
   let initializedTarget: { productionStateId: string; facilityId: string; worldId: string } | null = null
   let requestController: AbortController | null = null
@@ -430,7 +399,7 @@ export const createMmoommProductionManager = (options: ProductionManagerOptions)
         jobId: reportedJob.jobId,
         status: reportedJob.status,
         ...(reportedJob.plan ? { plan: reportedJob.plan } : {}),
-        ...(reportedJob.assumptionsVersion !== undefined ? { assumptionsVersion: reportedJob.assumptionsVersion } : {})
+        assumptionsVersion: reportedJob.assumptionsVersion
       })
     } else if (reportedJob?.productionStateId === record.productionStateId) {
       const index = jobs.findIndex((job) => job.jobId === reportedJob?.jobId)
@@ -439,7 +408,7 @@ export const createMmoommProductionManager = (options: ProductionManagerOptions)
           ...jobs[index]!,
           status: reportedJob.status,
           ...(reportedJob.plan ? { plan: reportedJob.plan } : {}),
-          ...(reportedJob.assumptionsVersion !== undefined ? { assumptionsVersion: reportedJob.assumptionsVersion } : {})
+          assumptionsVersion: reportedJob.assumptionsVersion
         }
       }
     }
@@ -550,6 +519,7 @@ export const createMmoommProductionManager = (options: ProductionManagerOptions)
         })
       }
       records = nextRecords
+      reportedJob = null
       loaded = true
       canInitializeFactory = false
       const previousSelectedStateId = selectedStateId
@@ -842,14 +812,15 @@ export const createMmoommProductionManager = (options: ProductionManagerOptions)
       if (!('revision' in result) || !('status' in result)) throw new Error('PRODUCTION_COMMAND_RESPONSE_INVALID')
       targetRecord.revision = result.revision
       const savedPlan =
-        action === 'reserve' ? planSteps.map((step) => ({ ...step, dependsOnStepIds: [...step.dependsOnStepIds] })) : selectedJob()?.plan
-      const savedAssumptionsVersion = action === 'reserve' ? undefined : selectedJob()?.assumptionsVersion
+        action === 'reserve' ? planSteps.map((step) => ({ ...step, dependsOnStepIds: [...step.dependsOnStepIds] })) : job?.plan
+      const savedAssumptionsVersion = action === 'reserve' ? MMOOMM_PRODUCTION_ASSUMPTIONS_VERSION : job?.assumptionsVersion
+      if (savedAssumptionsVersion === undefined) throw new Error('PRODUCTION_JOB_DISAPPEARED')
       const nextReportedJob = {
         productionStateId: targetRecord.productionStateId,
         jobId: String(command.payload.jobId),
         status: result.status,
         ...(savedPlan ? { plan: savedPlan } : {}),
-        ...(savedAssumptionsVersion !== undefined ? { assumptionsVersion: savedAssumptionsVersion } : {})
+        assumptionsVersion: savedAssumptionsVersion
       }
       reportedJob = nextReportedJob
       if (action === 'reserve') planDraftDirty = false

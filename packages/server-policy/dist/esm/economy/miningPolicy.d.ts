@@ -1,8 +1,8 @@
 import type { EconomyAsteroidState, EconomyErrorCode, EconomyMiningChunk } from '@teknokomo/mmoomm-contracts';
-import { type MiningChunkBounds } from '../mining/miningChunks.d.ts';
-import type { MmoommPilotSkillEffects } from '../pilotSkillsPolicy.d.ts';
-import { type MmoommPosition } from './geometry.d.ts';
-import { type EconomyPolicyResult } from './types.d.ts';
+import { type MiningChunkBounds } from '../mining/miningChunks.js';
+import type { MmoommPilotSkillEffects } from '../pilotSkillsPolicy.js';
+import { type MmoommPosition } from './geometry.js';
+import { type EconomyPolicyResult } from './types.js';
 export type MiningPolicyConfig = MiningChunkBounds & Readonly<{
     miningRadiusMeters: number;
     miningCooldownMs: number;

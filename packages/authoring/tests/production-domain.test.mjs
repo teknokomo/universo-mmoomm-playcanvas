@@ -772,6 +772,10 @@ test('economy posting validates exact server-stamped market amounts and explicit
     'buy'
   )
   assert.equal(
+    resolveMarketOperationKind('Buy', 'FUEL', amount('1', 'Quantity'), amount('1.2300', 'UnitPrice'), amount('1.230', 'TotalPrice')),
+    'buy'
+  )
+  assert.equal(
     resolveMarketOperationKind('StarterGrant', 'ORE', amount('5', 'Quantity'), amount('0', 'UnitPrice'), amount('500', 'TotalPrice')),
     'starterGrant'
   )

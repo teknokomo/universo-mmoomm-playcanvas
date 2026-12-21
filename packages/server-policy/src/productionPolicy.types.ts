@@ -1,3 +1,5 @@
+export { MMOOMM_PRODUCTION_ASSUMPTIONS_VERSION } from '@teknokomo/mmoomm-contracts'
+
 export const MAX_PRODUCTION_RECIPES = 256
 export const MAX_PRODUCTION_STEPS = 128
 export const MAX_PRODUCTION_LINES_PER_RECIPE = 64
@@ -17,9 +19,6 @@ export const MAX_PRODUCTION_JOB_DURATION_MS = 7 * 24 * 60 * 60 * 1000
 export const MAX_PRODUCTION_RESERVATION_WINDOW_MS = 24 * 60 * 60 * 1000
 export const MAX_PRODUCTION_PLAN_SERIALIZED_LENGTH = 60_000
 export const MAX_PRODUCTION_OPERATION_FINGERPRINT_LENGTH = 65_536
-
-/** Version of the recipe-DAG resource allocation and duration assumptions used for reservations. */
-export const MMOOMM_PRODUCTION_ASSUMPTIONS_VERSION = 1
 
 export type MmoommProductionQuantity = Readonly<{ itemId: string; unitId: string; quantity: number }>
 
@@ -52,7 +51,7 @@ export type MmoommProductionJob = MmoommProductionScope &
   Readonly<{
     jobId: string
     status: MmoommProductionJobStatus
-    assumptionsVersion?: number
+    assumptionsVersion: number
     plan: MmoommProductionPlan
     recipes: readonly MmoommProductionRecipeSnapshot[]
     requiredInputs: readonly MmoommProductionQuantity[]

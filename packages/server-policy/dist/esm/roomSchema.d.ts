@@ -1,4 +1,4 @@
-import type { MmoommVector3 } from './roomSimulation.d.ts';
+import type { MmoommVector3 } from './roomSimulation.js';
 export interface MmoommRoomShipState {
     shipId: string;
     displayName: string;

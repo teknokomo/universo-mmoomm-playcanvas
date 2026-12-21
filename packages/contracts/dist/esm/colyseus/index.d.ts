@@ -1,5 +1,5 @@
-export * from './adapter.d.ts';
-export * from './movement.d.ts';
-export * from './protocol.d.ts';
-export * from './schema.d.ts';
+export * from './adapter.js';
+export * from './movement.js';
+export * from './protocol.js';
+export * from './schema.js';
 //# sourceMappingURL=index.d.ts.map

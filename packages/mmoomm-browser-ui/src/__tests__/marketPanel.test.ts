@@ -419,6 +419,30 @@ describe('MMOOMM market panel', () => {
     expect(panel.commands.some((command) => command.commandName === 'mmoomm.market.order.place')).toBe(false)
   })
 
+  it('keeps trading blocked until a refresh validates pending mutation storage', async () => {
+    const pendingStore = { value: { commandName: 'mmoomm.market.order.place' } }
+    const panel = mountPanel('en', [], pendingStore)
+    await vi.waitFor(() =>
+      expect(panel.container.querySelector('[role="alert"]')?.textContent).toBe(
+        'A pending market operation cannot be safely restored. Resolve browser storage access before trading.'
+      )
+    )
+    expect(actionButton(panel.container, 'place')?.disabled).toBe(true)
+
+    pendingStore.value = null
+    actionButton(panel.container, 'refresh')?.click()
+    await waitForReady(panel.container)
+
+    const quantity = panel.container.querySelector<HTMLInputElement>('input[aria-label="Quantity"]')
+    const price = panel.container.querySelector<HTMLInputElement>('input[aria-label="Limit price per item"]')
+    if (!quantity || !price) throw new Error('Market order inputs were not rendered.')
+    quantity.value = '1'
+    quantity.dispatchEvent(new Event('input', { bubbles: true }))
+    price.value = '2'
+    price.dispatchEvent(new Event('input', { bubbles: true }))
+    expect(actionButton(panel.container, 'place')?.disabled).toBe(false)
+  })
+
   it.each([
     ['en', 'The market rejected this request. Refresh before trying again.'],
     ['ru', 'Рынок отклонил запрос. Обновите данные рынка перед новой попыткой.']

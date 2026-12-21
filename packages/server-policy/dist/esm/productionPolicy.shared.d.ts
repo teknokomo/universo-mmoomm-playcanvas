@@ -1,4 +1,4 @@
-import { type MmoommProductionFailureCode, type MmoommProductionJob, type MmoommProductionOperation, type MmoommProductionPlan, type MmoommProductionQuantity, type MmoommProductionRecipeSnapshot, type MmoommProductionSnapshot, type MmoommProductionState, type ResourceKey } from './productionPolicy.types.d.ts';
+import { type MmoommProductionFailureCode, type MmoommProductionJob, type MmoommProductionOperation, type MmoommProductionPlan, type MmoommProductionQuantity, type MmoommProductionRecipeSnapshot, type MmoommProductionSnapshot, type MmoommProductionState, type ResourceKey } from './productionPolicy.types.js';
 export declare const EMPTY_COMMANDS: readonly [];
 export declare const compareText: (left: string, right: string) => number;
 export declare const isRecord: (value: unknown) => value is Record<string, unknown>;

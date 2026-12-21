@@ -72,6 +72,7 @@ export interface MmoommCommandPolicy extends MmoommShipOperationsPolicy {
 /** Creates the exact-version Schema and authoritative MMOOMM room-policy adapter. */
 export function createProductRuntimeAdapter(): {
   manifest: typeof MMOOMM_RUNTIME_ADAPTER_MANIFEST & {
+    suiteArchiveSources: readonly Readonly<{ namespace: string }>[]
     artifactHash: string
     browserAdapter: {
       artifactPath: 'packages/runtime/dist/browser/adapter.js'

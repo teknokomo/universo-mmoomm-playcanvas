@@ -15,7 +15,7 @@ concurrency:
 jobs:
   product:
     name: build-test-lint
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 20
     steps:
       - name: Checkout
@@ -43,6 +43,13 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Verify SBOM
+        run: |
+          pnpm generate:sbom
+          node -e "const sbom=require('./sbom.cdx.json'); const missing=sbom.components.filter((entry)=>!Array.isArray(entry.licenses)||entry.licenses.length===0); if(missing.length) throw new Error('Missing SBOM license metadata: '+missing.map((entry)=>entry.ref||entry.name).join(', ')); console.log('SBOM components:', sbom.components.length)"
+          pnpm test:sbom
+          node tools/scripts/check-sbom.mjs
+
       - name: Fast product gate
         run: pnpm test:fast
 
@@ -54,10 +61,3 @@ jobs:
 
       - name: Check product documentation
         run: pnpm docs:check && node --test tools/scripts/check-docs.test.mjs
-
-      - name: Verify SBOM
-        run: |
-          pnpm generate:sbom
-          node -e "const sbom=require('./sbom.cdx.json'); const missing=sbom.components.filter((entry)=>!Array.isArray(entry.licenses)||entry.licenses.length===0); if(missing.length) throw new Error('Missing SBOM license metadata: '+missing.map((entry)=>entry.ref||entry.name).join(', ')); console.log('SBOM components:', sbom.components.length)"
-          pnpm test:sbom
-          node tools/scripts/check-sbom.mjs

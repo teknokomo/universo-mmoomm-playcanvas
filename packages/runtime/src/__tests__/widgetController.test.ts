@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import { MMOOMM_PRODUCTION_ASSUMPTIONS_VERSION } from '@teknokomo/mmoomm-contracts'
 import type { PlayCanvasWidgetApiRequest } from '@teknokomo/platformo-react-contracts/playcanvas/host'
 import { acknowledgeMmoommControlLeaseHostEvent } from '../adapter/widgetControlLease.js'
 import { createMmoommWidgetController } from '../adapter/widgetController.js'
@@ -1327,6 +1328,27 @@ describe('MMOOMM product widget controller', () => {
           en: expect.stringContaining('This draft is local'),
           ru: expect.stringContaining('Черновик хранится локально')
         }
+      })
+
+      productionState = {
+        ...productionState,
+        jobs: (productionState.jobs as Array<Record<string, unknown>>).map((job) => ({
+          ...job,
+          assumptionsVersion: MMOOMM_PRODUCTION_ASSUMPTIONS_VERSION + 1
+        }))
+      }
+      controller.dispatch({ type: 'activate', actionId: 'production-refresh' })
+      await vi.waitFor(() => {
+        expect(controller.getSnapshot().panels.find((panel) => panel.id === 'production-jobs')).toBeUndefined()
+        expect(productionDialog()?.sections[0]?.rows?.find((row) => row.id === 'production-job')?.value).toMatchObject({
+          localized: {
+            en: 'No job selected.',
+            ru: 'Задание не выбрано.'
+          }
+        })
+        expect(productionActions().map((action) => action.id)).not.toContain('production-start')
+        expect(productionActions().map((action) => action.id)).not.toContain('production-cancel')
+        expect(productionActions().map((action) => action.id)).not.toContain('production-recover')
       })
     } finally {
       controller.dispose()

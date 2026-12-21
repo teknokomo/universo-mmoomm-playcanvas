@@ -467,6 +467,18 @@ export const createMmoommMarketPanel = (options: MmoommMarketPanelOptions) => {
     setStatus('marketLoading')
     updateControlState()
     try {
+      if (pendingStorageInvalid) {
+        try {
+          const pendingMutation = client.loadPendingMutation()
+          if (pendingMutation !== null && !isMarketMutationCommand(pendingMutation)) {
+            throw new TypeError('Invalid stored market operation.')
+          }
+          uncertainCommand = pendingMutation
+          pendingStorageInvalid = false
+        } catch {
+          pendingStorageInvalid = true
+        }
+      }
       await reloadOrganizationChoices()
       await readSnapshot()
       if (disposed) return
