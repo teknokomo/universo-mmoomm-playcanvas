@@ -50,6 +50,15 @@ jobs:
           pnpm test:sbom
           node tools/scripts/check-sbom.mjs
 
+      - name: Upload generated SBOM when verification fails
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: generated-sbom-${{ github.run_id }}
+          path: sbom.cdx.json
+          if-no-files-found: warn
+          retention-days: 7
+
       - name: Fast product gate
         run: pnpm test:fast
 
