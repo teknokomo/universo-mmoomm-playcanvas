@@ -126,6 +126,8 @@ export const createMmoommExplorationPanel = (options: {
   let disposed = false
   let scanning = false
   let loadingJournal = false
+  let journalRefreshQueued = false
+  let journalLoadPromise: Promise<void> | null = null
   let pendingOperationId: string | null = null
   let entries: readonly MmoommExplorationDiscovery[] = []
 
@@ -157,31 +159,51 @@ export const createMmoommExplorationPanel = (options: {
     }
   }
 
-  const loadJournal = async (): Promise<void> => {
-    if (disposed || loadingJournal) return
-    loadingJournal = true
-    refreshElement.disabled = true
-    journalStatus.textContent = localizeUiText('explorationJournalLoading', locale)
-    renderJournal()
-    try {
-      const operationId = client.createOperationId()
-      if (!UUID_V7_PATTERN.test(operationId)) throw new Error('invalid operation id')
-      const result = await client.loadJournal(operationId, PAGE_SIZE)
-      if (disposed) return
-      if (!isJournal(result)) throw new Error('invalid journal')
-      entries = result
-      journalStatus.textContent = ''
+  const loadJournal = (): Promise<void> => {
+    if (disposed) return Promise.resolve()
+    if (journalLoadPromise) {
+      journalRefreshQueued = true
+      return journalLoadPromise
+    }
+
+    const load = async (): Promise<void> => {
+      loadingJournal = true
+      refreshElement.disabled = true
+      journalStatus.textContent = localizeUiText('explorationJournalLoading', locale)
       renderJournal()
-    } catch {
-      if (disposed) return
-      setStatus(journalStatus, localizeUiText('explorationJournalUnavailable', locale), 'error')
-    } finally {
-      loadingJournal = false
-      if (!disposed) {
-        refreshElement.disabled = false
-        renderJournal()
+      try {
+        do {
+          journalRefreshQueued = false
+          try {
+            const operationId = client.createOperationId()
+            if (!UUID_V7_PATTERN.test(operationId)) throw new Error('invalid operation id')
+            const result = await client.loadJournal(operationId, PAGE_SIZE)
+            if (disposed) return
+            if (!isJournal(result)) throw new Error('invalid journal')
+            entries = result
+            journalStatus.textContent = ''
+            renderJournal()
+          } catch {
+            if (disposed) return
+            setStatus(journalStatus, localizeUiText('explorationJournalUnavailable', locale), 'error')
+          }
+        } while (journalRefreshQueued && !disposed)
+      } finally {
+        loadingJournal = false
+        if (!disposed) {
+          refreshElement.disabled = false
+          renderJournal()
+        }
       }
     }
+
+    const trackedLoad = load().finally(() => {
+      if (journalLoadPromise !== trackedLoad) return
+      journalLoadPromise = null
+      if (journalRefreshQueued && !disposed) void loadJournal()
+    })
+    journalLoadPromise = trackedLoad
+    return trackedLoad
   }
 
   const scanNearbySpace = async (): Promise<void> => {

@@ -102,8 +102,9 @@ const mountPanel = async (locale: 'en' | 'ru', initialResult: unknown = makeSnap
 const actionButton = (container: HTMLElement, action: string): HTMLButtonElement | null =>
   container.querySelector<HTMLButtonElement>('[data-logistics-action="' + action + '"]')
 
-const waitForReady = async (container: HTMLElement): Promise<void> => {
-  await vi.waitFor(() => expect(container.querySelector('[role="status"]')?.textContent).toBe('Logistics data is up to date.'))
+const waitForReady = async (container: HTMLElement, locale: 'en' | 'ru' = 'en'): Promise<void> => {
+  const expected = locale === 'ru' ? 'Данные логистики актуальны.' : 'Logistics data is up to date.'
+  await vi.waitFor(() => expect(container.querySelector('[role="status"]')?.textContent).toBe(expected))
 }
 
 afterEach(() => {
@@ -229,6 +230,31 @@ describe('MMOOMM logistics panel', () => {
     expect(panel.container.querySelector('select')?.disabled).toBe(true)
     expect(actionButton(panel.container, 'reserve')?.disabled).toBe(true)
     expect(panel.execute.mock.calls.filter(([command]) => command.commandName === 'mmoomm.logistics.update')).toHaveLength(0)
+  })
+
+  it.each([
+    ['en', 'This shipment is still in transit. Refresh before trying again.'],
+    ['ru', 'Поставка ещё в пути. Обновите данные перед новой попыткой.']
+  ] as const)('handles an early delivery refusal as a known result (%s)', async (locale, message) => {
+    const panel = await mountPanel(locale, makeSnapshot({ shipments: [makeShipment('in_transit', transitShipmentId)] }))
+    await waitForReady(panel.container, locale)
+    panel.execute.mockRejectedValueOnce(
+      Object.assign(new Error('Shipment transit is not complete.'), {
+        status: 409,
+        code: 'RUNTIME_LOGISTICS_TRANSIT_NOT_COMPLETE'
+      })
+    )
+
+    actionButton(panel.container, 'deliver')?.click()
+    await vi.waitFor(() => expect(panel.container.querySelector('[role="alert"]')?.textContent).toBe(message))
+    expect(actionButton(panel.container, 'retry-update')?.hidden).toBe(true)
+    expect(actionButton(panel.container, 'refresh')?.disabled).toBe(false)
+    expect(actionButton(panel.container, 'deliver')?.disabled).toBe(true)
+
+    actionButton(panel.container, 'refresh')?.click()
+    await waitForReady(panel.container, locale)
+    expect(actionButton(panel.container, 'retry-update')?.hidden).toBe(true)
+    expect(actionButton(panel.container, 'deliver')?.disabled).toBe(false)
   })
 
   it('retries an uncertain reservation with the same operation ID and exact command payload', async () => {

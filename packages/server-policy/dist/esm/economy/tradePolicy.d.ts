@@ -1,6 +1,6 @@
 import type { EconomyErrorCode, EconomyMarketEntry, EconomyMarketSide, EconomyTradeRequest } from '@teknokomo/mmoomm-contracts';
-import { type MmoommPosition } from './geometry.d.ts';
-import { type EconomyPolicyResult } from './types.d.ts';
+import { type MmoommPosition } from './geometry.js';
+import { type EconomyPolicyResult } from './types.js';
 export type EconomyTradeKind = 'buy' | 'sell';
 export type MmoommMarketRule = Readonly<{
     side: EconomyMarketSide;

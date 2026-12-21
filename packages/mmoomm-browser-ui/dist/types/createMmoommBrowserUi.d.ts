@@ -12,6 +12,7 @@ import { type MmoommMissionPanelClient } from './missionPanel.js';
 import { type MmoommLogisticsPanelClient } from './logisticsPanel.js';
 import { type MmoommOnboardingPanelClient } from './onboardingPanel.js';
 import { type MmoommBrowserOrganizationClient } from './organizationPanel.js';
+import type { MmoommBrowserMarketClient } from './marketPanelContracts.js';
 import type { MmoommBrowserActivityClient } from './activityContract.js';
 export interface MmoommBrowserUiOptions {
     container: HTMLElement;
@@ -34,6 +35,7 @@ export interface MmoommBrowserUiOptions {
         cameraSensitivity: number;
     }>) => void;
     organizationClient?: MmoommBrowserOrganizationClient | null;
+    marketClient?: MmoommBrowserMarketClient | null;
     activityClient?: MmoommBrowserActivityClient | null;
 }
 export interface MmoommBrowserUiHandle {

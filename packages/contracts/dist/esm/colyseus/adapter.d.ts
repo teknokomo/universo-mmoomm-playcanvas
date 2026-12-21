@@ -6,6 +6,6 @@ export declare const createMmoommSchemaAdapter: () => {
         readonly protocolVersion: 2;
         readonly schemaFingerprint: "mmoomm:fixed-tick-scene:v1:ships.map<ship>{shipId:string,displayName:string,connected:boolean,currentCommand:string,currentCommandObjectId:string,lastProcessedInputSeq:number,lastServerTick:number,position:vector3,velocity:vector3,heading:vector3,target:vector3,hasTarget:boolean,speed:number};serverTick:number";
     };
-    createSchemaClasses: (SchemaBase: new () => object, MapSchemaBase: new () => import("./schema.d.ts").MmoommFixedTickSceneState["ships"], defineTypes: (type: unknown, fields: Record<string, unknown>) => void) => import("./schema.d.ts").MmoommSchemaFactoryResult;
+    createSchemaClasses: (SchemaBase: new () => object, MapSchemaBase: new () => import("./schema.js").MmoommFixedTickSceneState["ships"], defineTypes: (type: unknown, fields: Record<string, unknown>) => void) => import("./schema.js").MmoommSchemaFactoryResult;
 };
 //# sourceMappingURL=adapter.d.ts.map

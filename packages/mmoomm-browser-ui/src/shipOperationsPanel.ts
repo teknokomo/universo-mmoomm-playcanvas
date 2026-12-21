@@ -353,6 +353,7 @@ export const createMmoommShipOperationsPanel = (options: {
   for (const button of buttons) (button.dom as HTMLButtonElement).disabled = true
   refreshElement.disabled = false
   const slotSelects = new Map<string, HTMLSelectElement>()
+  const editedSlotCodes = new Set<string>()
   let snapshot: ShipSnapshot | null = null
   let activeShipId = shipId ?? null
   let busy = false
@@ -540,9 +541,10 @@ export const createMmoommShipOperationsPanel = (options: {
         select.append(option)
       }
       const fittingEntry = snapshot.fitting.find((entry) => entry.slotCode === slot.code)
-      const selectedItemCode = previousAssignments.get(slot.code) ?? fittingEntry?.itemCode ?? null
+      const selectedItemCode = editedSlotCodes.has(slot.code) ? previousAssignments.get(slot.code) ?? null : fittingEntry?.itemCode ?? null
       select.value = selectedItemCode ?? ''
       select.disabled = busy
+      select.addEventListener('change', () => editedSlotCodes.add(slot.code))
       slotSelects.set(slot.code, select)
       label.append(select)
       fittingSlots.append(label)
@@ -575,6 +577,7 @@ export const createMmoommShipOperationsPanel = (options: {
     try {
       const result = await execute('mmoomm.ship.operations.snapshot', withShipId())
       if (result.kind !== 'snapshot') throw new TypeError('Unexpected ship snapshot result')
+      if (activeShipId !== null && activeShipId !== result.snapshot.shipId) editedSlotCodes.clear()
       snapshot = result.snapshot
       activeShipId = result.snapshot.shipId
       uncertainCommand = null
@@ -603,7 +606,10 @@ export const createMmoommShipOperationsPanel = (options: {
       if ('snapshot' in result) {
         snapshot = result.snapshot
         activeShipId = result.snapshot.shipId
-        if (result.kind === 'fit-applied' || result.kind === 'preset-applied') slotSelects.clear()
+        if (result.kind === 'fit-applied' || result.kind === 'preset-applied') {
+          slotSelects.clear()
+          editedSlotCodes.clear()
+        }
       }
       setStatus(shipOperationsText(successKey, locale), 'success')
       render()

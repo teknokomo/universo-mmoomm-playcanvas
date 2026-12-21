@@ -173,6 +173,64 @@ describe('MMOOMM ship operations panel', () => {
     )
   })
 
+  it('preserves an intentionally cleared fitting slot after preview rerenders the panel', async () => {
+    const equippedSnapshot = {
+      ...snapshot,
+      fitting: [
+        {
+          slotCode: 'high-1',
+          slotName: { en: 'High slot', ru: 'Верхний слот' },
+          itemCode: 'MINING_LASER',
+          itemName: { en: 'Mining laser', ru: 'Буровой лазер' }
+        }
+      ]
+    }
+    let counter = 50
+    const equippedClient: MmoommShipOperationsPanelClient = {
+      execute: vi.fn(async (command) => ({
+        contractVersion: 1,
+        operationId: command.operationId,
+        status: 'completed',
+        result:
+          command.commandName === 'mmoomm.ship.fitting.preview'
+            ? { kind: 'fit-preview', valid: true, calculation }
+            : { kind: 'snapshot', snapshot: equippedSnapshot }
+      })),
+      createOperationId: () => `019b0000-0000-7000-8000-${String(counter++).padStart(12, '0')}`
+    }
+    const equippedContainer = document.createElement('div')
+    document.body.append(equippedContainer)
+    const equippedPanel = createMmoommShipOperationsPanel({
+      container: equippedContainer,
+      client: equippedClient,
+      shipId: ids.ship,
+      locale: 'en'
+    })
+
+    try {
+      await vi.waitFor(() => expect(equippedContainer.querySelectorAll('select')[3]?.value).toBe('MINING_LASER'))
+      const slotSelect = equippedContainer.querySelectorAll<HTMLSelectElement>('select')[3]
+      if (!slotSelect) throw new Error('The fitting slot control was not rendered.')
+      slotSelect.value = ''
+      slotSelect.dispatchEvent(new Event('change', { bubbles: true }))
+      const preview = equippedContainer.querySelectorAll('form')[1]?.querySelector<HTMLButtonElement>('button[type="button"]')
+      preview?.click()
+
+      await vi.waitFor(() =>
+        expect(equippedClient.execute).toHaveBeenCalledWith(
+          expect.objectContaining({
+            commandName: 'mmoomm.ship.fitting.preview',
+            payload: { shipId: ids.ship, assignments: [{ slotCode: 'high-1', itemCode: null }] }
+          })
+        )
+      )
+      await vi.waitFor(() => expect(equippedContainer.querySelectorAll<HTMLSelectElement>('select')[3]?.value).toBe(''))
+    } finally {
+      equippedPanel.dispose()
+      equippedContainer.remove()
+    }
+  })
+
   it('saves and applies a named preset using separate server commands', async () => {
     const presetForm = container.querySelectorAll('form')[2]
     const nameInput = presetForm?.querySelector('input')

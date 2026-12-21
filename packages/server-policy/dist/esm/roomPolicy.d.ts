@@ -1,8 +1,8 @@
-import type { PlayCanvasRuntimeRoomCapabilities, PlayCanvasRuntimeRoomContext, PlayCanvasRuntimeRoomPolicy } from './roomContractSeam.d.ts';
-export type { MmoommAabbBox, MmoommFixedTickMovementOptions, MmoommFixedTickMovementResult, MmoommMovementState, MmoommOccupiedEntity, MmoommOccupiedSphere, MmoommRoomMovementPrimitives, MmoommRoomSimulationOptions, MmoommRoomSimulationShipRuntime, MmoommRoomSimulationShipState, MmoommRoomSimulationState, MmoommRoomSimulationTick, MmoommSpawnSearchOptions, MmoommSweptBodyContact, MmoommSweptBodyContactOptions, MmoommVector3 } from './roomSimulation.d.ts';
+import type { PlayCanvasRuntimeRoomCapabilities, PlayCanvasRuntimeRoomContext, PlayCanvasRuntimeRoomPolicy } from './roomContractSeam.js';
+export type { MmoommAabbBox, MmoommFixedTickMovementOptions, MmoommFixedTickMovementResult, MmoommMovementState, MmoommOccupiedEntity, MmoommOccupiedSphere, MmoommRoomMovementPrimitives, MmoommRoomSimulationOptions, MmoommRoomSimulationShipRuntime, MmoommRoomSimulationShipState, MmoommRoomSimulationState, MmoommRoomSimulationTick, MmoommSpawnSearchOptions, MmoommSweptBodyContact, MmoommSweptBodyContactOptions, MmoommVector3 } from './roomSimulation.js';
 export type { MmoommMovementCommand, MmoommMovementIntent } from '@teknokomo/mmoomm-contracts/colyseus';
-export type { MmoommRoomState } from './roomSchema.d.ts';
-export type { PlayCanvasRuntimeRoomCapabilities, PlayCanvasRuntimeRoomClient, PlayCanvasRuntimeRoomContext, PlayCanvasRuntimeRoomIdentityResolver, PlayCanvasRuntimeRoomPolicy } from './roomContractSeam.d.ts';
+export type { MmoommRoomState } from './roomSchema.js';
+export type { PlayCanvasRuntimeRoomCapabilities, PlayCanvasRuntimeRoomClient, PlayCanvasRuntimeRoomContext, PlayCanvasRuntimeRoomIdentityResolver, PlayCanvasRuntimeRoomPolicy } from './roomContractSeam.js';
 type MmoommRoomPolicyWithHostEvents = PlayCanvasRuntimeRoomPolicy & {
     onHostEvent(event: unknown, trustedActorId?: string): void;
 };

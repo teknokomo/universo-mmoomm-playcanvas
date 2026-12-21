@@ -17,6 +17,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.createMmoommEconomyPolicy = void 0;
 __exportStar(require("./geometry"), exports);
 __exportStar(require("./miningPolicy"), exports);
+__exportStar(require("./orderBookPolicy"), exports);
 __exportStar(require("./tradePolicy"), exports);
 __exportStar(require("./types"), exports);
 const miningPolicy_1 = require("./miningPolicy");

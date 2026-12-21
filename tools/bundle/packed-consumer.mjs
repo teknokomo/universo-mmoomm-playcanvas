@@ -73,7 +73,7 @@ const main = async () => {
         {
           name: 'mmoomm-packed-consumer',
           private: true,
-          packageManager: 'pnpm@12.4.1',
+          packageManager: 'pnpm@12.23.0',
           type: 'module',
           dependencies: {
             '@colyseus/sdk': '0.17.43',

@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import { MMOOMM_PRODUCTION_ASSUMPTIONS_VERSION } from '@teknokomo/mmoomm-contracts'
 import type { PlayCanvasWidgetApiRequest } from '@teknokomo/platformo-react-contracts/playcanvas/host'
 import { acknowledgeMmoommControlLeaseHostEvent } from '../adapter/widgetControlLease.js'
 import { createMmoommWidgetController } from '../adapter/widgetController.js'
@@ -970,6 +971,10 @@ describe('MMOOMM product widget controller', () => {
       operationId: '00000000-0000-7000-8000-000000000020',
       reserveOperationId: '00000000-0000-7000-8000-000000000021',
       jobId: '00000000-0000-7000-8000-000000000022',
+      secondReserveOperationId: '00000000-0000-7000-8000-000000000023',
+      secondJobId: '00000000-0000-7000-8000-000000000024',
+      rejectedReserveOperationId: '00000000-0000-7000-8000-000000000025',
+      rejectedJobId: '00000000-0000-7000-8000-000000000026',
       ownerUserId: 'owner-user-1',
       productionStateId: 'production-state-1',
       facilityId: 'production-facility-1',
@@ -977,7 +982,9 @@ describe('MMOOMM product widget controller', () => {
     }
     let initialized = false
     let initializeAttempts = 0
-    const productionState = {
+    let reservationCount = 0
+    let rejectReserveForResources = false
+    let productionState: Record<string, unknown> = {
       ownerUserId: productionIds.ownerUserId,
       facilityId: productionIds.facilityId,
       worldId: productionIds.worldId,
@@ -1030,7 +1037,7 @@ describe('MMOOMM product widget controller', () => {
                 OwnerUserId: productionIds.ownerUserId,
                 FacilityId: productionIds.facilityId,
                 WorldId: productionIds.worldId,
-                Revision: 0,
+                Revision: productionState.revision,
                 StateJson: JSON.stringify(productionState)
               }
             ]
@@ -1066,6 +1073,49 @@ describe('MMOOMM product widget controller', () => {
           }
         }
         if (command.commandName === 'mmoomm.production.reserve') {
+          if (rejectReserveForResources) {
+            throw Object.assign(new Error('Insufficient production resources.'), {
+              status: 422,
+              code: 'RUNTIME_PRODUCTION_INSUFFICIENT_INPUT'
+            })
+          }
+          const plan = command.payload.plan as {
+            steps: Array<{ stepId: string; recipeId: string; batches: number; dependsOnStepIds: string[] }>
+          }
+          reservationCount += 1
+          const assumptionsVersion = 1
+          productionState = {
+            ...productionState,
+            revision: reservationCount,
+            jobs: [
+              ...(Array.isArray(productionState.jobs) ? productionState.jobs : []),
+              {
+                jobId: command.payload.jobId,
+                ownerUserId: productionIds.ownerUserId,
+                facilityId: productionIds.facilityId,
+                worldId: productionIds.worldId,
+                status: 'reserved',
+                assumptionsVersion,
+                plan,
+                reservedAtMs: 100,
+                reservationExpiresAtMs: 100_000
+              }
+            ],
+            operations: [
+              ...(Array.isArray(productionState.operations) ? productionState.operations : []),
+              {
+                operationId: command.operationId,
+                jobId: command.payload.jobId,
+                revision: reservationCount,
+                requestFingerprint: JSON.stringify({
+                  type: 'reserve',
+                  operationId: command.operationId,
+                  jobId: command.payload.jobId,
+                  assumptionsVersion
+                })
+              }
+            ]
+          }
           return {
             contractVersion: 1,
             operationId: command.operationId,
@@ -1076,7 +1126,7 @@ describe('MMOOMM product widget controller', () => {
               worldId: command.payload.worldId,
               jobId: command.payload.jobId,
               status: 'reserved',
-              revision: 1
+              revision: reservationCount
             }
           }
         }
@@ -1089,7 +1139,11 @@ describe('MMOOMM product widget controller', () => {
         missionListOperationId,
         productionIds.operationId,
         productionIds.reserveOperationId,
-        productionIds.jobId
+        productionIds.jobId,
+        productionIds.secondReserveOperationId,
+        productionIds.secondJobId,
+        productionIds.rejectedReserveOperationId,
+        productionIds.rejectedJobId
       ])
     })
     controller.start()
@@ -1135,6 +1189,7 @@ describe('MMOOMM product widget controller', () => {
       expect(controller.getSnapshot().panels.find((panel) => panel.id === 'production-plan-steps')?.choices).toHaveLength(2)
       controller.dispatch({ type: 'select', panelId: 'production-recipes', value: 'alternate-recipe' })
       controller.dispatch({ type: 'change-field', fieldId: 'production-batches:step-2', value: '3' })
+      controller.dispatch({ type: 'select', panelId: 'production-dependency-candidates', value: 'step-1' })
       controller.dispatch({ type: 'activate', actionId: 'production-add-step' })
       expect(controller.getSnapshot().panels.find((panel) => panel.id === 'production-plan-steps')?.choices).toHaveLength(3)
       controller.dispatch({ type: 'activate', actionId: 'production-remove-step' })
@@ -1173,6 +1228,131 @@ describe('MMOOMM product widget controller', () => {
           }
         },
         idempotencyKey: productionIds.reserveOperationId
+      })
+      await vi.waitFor(() => {
+        expect(controller.getSnapshot().panels.find((panel) => panel.id === 'production-plan-edges')?.choices).toContainEqual(
+          expect.objectContaining({ value: 'step-1|step-2' })
+        )
+      })
+      await vi.waitFor(() => {
+        const savedPlanStatus = productionDialog()?.sections[0]?.rows?.find((row) => row.id === 'production-plan-persistence')?.value
+        expect(savedPlanStatus).toMatchObject({
+          localized: {
+            en: expect.stringContaining('Saved with this production job'),
+            ru: expect.stringContaining('План сохранён')
+          }
+        })
+      })
+      const assumptionsStatus = productionDialog()?.sections[0]?.rows?.find((row) => row.id === 'production-assumptions-version')?.value
+      expect(assumptionsStatus).toMatchObject({
+        localized: {
+          en: 'Production rules version {{version}}',
+          ru: 'Версия правил производства {{version}}'
+        },
+        values: { version: 1 }
+      })
+
+      controller.dispatch({ type: 'select', panelId: 'production-plan-steps', value: 'step-1' })
+      controller.dispatch({ type: 'select', panelId: 'production-dependency-candidates', value: 'step-2' })
+      const dependencyError = productionDialog()?.sections[0]?.rows?.find((row) => row.id === 'production-command-error')?.value
+      expect(dependencyError).toMatchObject({
+        localized: {
+          en: expect.stringContaining('would create a cycle'),
+          ru: expect.stringContaining('создаст цикл')
+        }
+      })
+
+      controller.dispatch({ type: 'activate', actionId: 'production-reserve' })
+      await vi.waitFor(() => {
+        expect(
+          request.mock.calls.filter(
+            ([input]) =>
+              input.path === '/mmoomm/commands' && (input.body as { commandName?: string }).commandName === 'mmoomm.production.reserve'
+          )
+        ).toHaveLength(2)
+        const assumptionsStatus = productionDialog()?.sections[0]?.rows?.find((row) => row.id === 'production-assumptions-version')?.value
+        expect(assumptionsStatus).toMatchObject({
+          values: { version: 1 }
+        })
+      })
+      await vi.waitFor(() => {
+        expect(productionActions().find((action) => action.id === 'production-reserve')?.disabled).toBe(false)
+      })
+
+      controller.dispatch({ type: 'select', panelId: 'production-plan-steps', value: 'step-2' })
+      controller.dispatch({ type: 'select', panelId: 'production-dependency-candidates', value: 'step-1' })
+      rejectReserveForResources = true
+      controller.dispatch({ type: 'activate', actionId: 'production-reserve' })
+      await vi.waitFor(() => {
+        expect(
+          request.mock.calls.filter(
+            ([input]) =>
+              input.path === '/mmoomm/commands' && (input.body as { commandName?: string }).commandName === 'mmoomm.production.reserve'
+          )
+        ).toHaveLength(3)
+        const resourceError = productionDialog()?.sections[0]?.rows?.find((row) => row.id === 'production-command-error')?.value
+        expect(resourceError).toMatchObject({
+          localized: {
+            en: expect.stringContaining('not enough inventory'),
+            ru: expect.stringContaining('Недостаточно ресурсов')
+          }
+        })
+      })
+      await vi.waitFor(() => {
+        expect(productionActions().find((action) => action.id === 'production-reserve')?.disabled).toBe(false)
+      })
+
+      controller.dispatch({ type: 'select', panelId: 'production-facilities', value: productionIds.productionStateId })
+      productionState = {
+        ...productionState,
+        jobs: (productionState.jobs as Array<Record<string, unknown>>).map((job) => ({
+          ...job,
+          plan: {
+            steps: [{ stepId: 'step-9007199254740993', recipeId: 'starter-recipe', batches: 1, dependsOnStepIds: [] }]
+          }
+        }))
+      }
+      controller.dispatch({ type: 'activate', actionId: 'production-refresh' })
+      await vi.waitFor(() =>
+        expect(controller.getSnapshot().panels.find((panel) => panel.id === 'production-plan-steps')?.choices).toContainEqual(
+          expect.objectContaining({ value: 'step-9007199254740993' })
+        )
+      )
+      controller.dispatch({ type: 'activate', actionId: 'production-add-step' })
+      const stepChoices = controller.getSnapshot().panels.find((panel) => panel.id === 'production-plan-steps')?.choices ?? []
+      expect(stepChoices).toContainEqual(expect.objectContaining({ value: 'step-1' }))
+      expect(stepChoices.map((choice) => choice.value)).toEqual(['step-9007199254740993', 'step-1'])
+      const localDraftStatus = productionDialog()?.sections[0]?.rows?.find((row) => row.id === 'production-plan-persistence')?.value
+      expect(localDraftStatus).toMatchObject({
+        localized: {
+          en: expect.stringContaining('This draft is local'),
+          ru: expect.stringContaining('Черновик хранится локально')
+        }
+      })
+
+      productionState = {
+        ...productionState,
+        jobs: (productionState.jobs as Array<Record<string, unknown>>).map((job) => ({
+          ...job,
+          assumptionsVersion: MMOOMM_PRODUCTION_ASSUMPTIONS_VERSION + 1
+        }))
+      }
+      controller.dispatch({ type: 'activate', actionId: 'production-refresh' })
+      await vi.waitFor(() => {
+        expect(controller.getSnapshot().panels.find((panel) => panel.id === 'production-jobs')).toBeUndefined()
+        expect(productionDialog()?.sections[0]?.rows?.find((row) => row.id === 'production-job')?.value).toMatchObject({
+          localized: {
+            en: 'No job selected.',
+            ru: 'Задание не выбрано.'
+          }
+        })
+        expect(productionDialog()?.sections[0]?.rows?.find((row) => row.id === 'production-status')?.value).toMatchObject({
+          key: 'playcanvasCanvas.production.stateUnsupported'
+        })
+        expect(productionActions().find((action) => action.id === 'production-reserve')?.disabled).toBe(true)
+        expect(productionActions().map((action) => action.id)).not.toContain('production-start')
+        expect(productionActions().map((action) => action.id)).not.toContain('production-cancel')
+        expect(productionActions().map((action) => action.id)).not.toContain('production-recover')
       })
     } finally {
       controller.dispose()

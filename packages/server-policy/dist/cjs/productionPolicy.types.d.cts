@@ -1,3 +1,4 @@
+export { MMOOMM_PRODUCTION_ASSUMPTIONS_VERSION } from '@teknokomo/mmoomm-contracts';
 export declare const MAX_PRODUCTION_RECIPES = 256;
 export declare const MAX_PRODUCTION_STEPS = 128;
 export declare const MAX_PRODUCTION_LINES_PER_RECIPE = 64;
@@ -46,6 +47,7 @@ export type MmoommProductionJobStatus = 'reserved' | 'running' | 'recovering' | 
 export type MmoommProductionJob = MmoommProductionScope & Readonly<{
     jobId: string;
     status: MmoommProductionJobStatus;
+    assumptionsVersion: number;
     plan: MmoommProductionPlan;
     recipes: readonly MmoommProductionRecipeSnapshot[];
     requiredInputs: readonly MmoommProductionQuantity[];
@@ -131,5 +133,4 @@ export type MmoommProductionTransitionResult = Readonly<{
     hostCommands: readonly [];
 }>;
 export type ResourceKey = string;
-export {};
 //# sourceMappingURL=productionPolicy.types.d.ts.map

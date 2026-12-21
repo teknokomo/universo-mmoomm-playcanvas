@@ -1,4 +1,4 @@
-import type { MmoommVector3 } from './protocol.d.ts';
+import type { MmoommVector3 } from './protocol.js';
 export type MmoommVector3State = MmoommVector3;
 export interface MmoommShipState {
     shipId: string;

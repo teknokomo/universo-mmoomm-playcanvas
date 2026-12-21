@@ -1,4 +1,4 @@
-import { type MmoommExplorationScanInput, type MmoommExplorationScanResult } from './explorationPolicy.d.ts';
+import { type MmoommExplorationScanInput, type MmoommExplorationScanResult } from './explorationPolicy.js';
 export interface MmoommExplorationController {
     scan(input: MmoommExplorationScanInput): MmoommExplorationScanResult;
 }

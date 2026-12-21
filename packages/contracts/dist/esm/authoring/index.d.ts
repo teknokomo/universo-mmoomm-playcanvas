@@ -1,5 +1,5 @@
-export * from './bundle.d.ts';
-export * from './codec.d.ts';
-export * from './generator.d.ts';
-export * from './write-back.d.ts';
+export * from './bundle.js';
+export * from './codec.js';
+export * from './generator.js';
+export * from './write-back.js';
 //# sourceMappingURL=index.d.ts.map

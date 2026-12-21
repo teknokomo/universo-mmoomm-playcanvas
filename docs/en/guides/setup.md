@@ -3,7 +3,7 @@
 ## Prerequisites
 
 - Node.js `>=22.12.0` (the verified Editor/CI toolchain uses `22.22.0`).
-- PNPM `12.4.1`.
+- PNPM `12.23.0`.
 - Git access to the canonical `teknokomo/universo-mmoomm-playcanvas` repository.
 
 ## Commands

@@ -8,6 +8,7 @@ import {
   MAX_PRODUCTION_JOB_DURATION_MS,
   MAX_PRODUCTION_OPERATION_FINGERPRINT_LENGTH,
   MAX_PRODUCTION_RESERVATION_WINDOW_MS,
+  MMOOMM_PRODUCTION_ASSUMPTIONS_VERSION,
   type MmoommProductionFailureCode,
   type MmoommProductionJob,
   type MmoommProductionQuantity,
@@ -95,6 +96,7 @@ const validateJobShape = (value: unknown, state: MmoommProductionState): value i
       'facilityId',
       'worldId',
       'status',
+      'assumptionsVersion',
       'plan',
       'recipes',
       'requiredInputs',
@@ -118,6 +120,7 @@ const validateJobShape = (value: unknown, state: MmoommProductionState): value i
       value.status !== 'recovering' &&
       value.status !== 'completed' &&
       value.status !== 'cancelled') ||
+    value.assumptionsVersion !== MMOOMM_PRODUCTION_ASSUMPTIONS_VERSION ||
     !Array.isArray(value.recipes) ||
     value.recipes.length === 0 ||
     value.recipes.length > MAX_PRODUCTION_STEPS ||

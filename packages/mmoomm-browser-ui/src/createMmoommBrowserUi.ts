@@ -43,6 +43,8 @@ import {
   type MmoommBrowserOrganizationClient,
   type MmoommOrganizationPanelHandle
 } from './organizationPanel.js'
+import { createMmoommMarketPanel } from './marketPanel.js'
+import type { MmoommBrowserMarketClient, MmoommMarketPanelHandle } from './marketPanelContracts.js'
 import { createMmoommActivityPanel, type MmoommActivityPanelHandle } from './activityPanel.js'
 import type { MmoommActivityNavigationHint, MmoommBrowserActivityClient } from './activityContract.js'
 import { acquireBrowserUiStyles } from './pcuiStyles.js'
@@ -51,6 +53,7 @@ import { structurePlacementText } from './structurePlacementCopy.js'
 import { shipIntegrityText } from './shipIntegrityCopy.js'
 import { createCleanupRegistry } from './cleanupRegistry.js'
 import { createWorkspaceWindowManager, type WorkspaceWindowKey } from './workspaceWindowManager.js'
+import { renderProductionGraphPanel } from './productionGraphPanel.js'
 import { isPlayCanvasWidgetController, isPlayCanvasWidgetViewModel } from './validation.js'
 
 type PcuiControl = Button | TextInput
@@ -92,6 +95,7 @@ export interface MmoommBrowserUiOptions {
   onboardingClient?: MmoommOnboardingPanelClient | null
   onSettingsApplied?: (settings: Readonly<{ locale: 'en' | 'ru'; theme: 'system' | 'light' | 'dark'; cameraSensitivity: number }>) => void
   organizationClient?: MmoommBrowserOrganizationClient | null
+  marketClient?: MmoommBrowserMarketClient | null
   activityClient?: MmoommBrowserActivityClient | null
 }
 
@@ -244,6 +248,41 @@ const listenButton = (region: Region, button: PcuiButton, listener: () => void):
   region.listeners.push(() => handle.unbind())
 }
 
+const listenProductionKeyboardButton = (region: Region, button: PcuiButton, listener: () => void): void => {
+  let spacePressed = false
+  const onKeyDown = (event: KeyboardEvent): void => {
+    if (event.key === 'Enter') {
+      event.preventDefault()
+      event.stopImmediatePropagation()
+      if (!event.repeat) listener()
+      return
+    }
+    if (event.key === ' ') {
+      event.preventDefault()
+      event.stopImmediatePropagation()
+      if (!event.repeat) spacePressed = true
+    }
+  }
+  const onKeyUp = (event: KeyboardEvent): void => {
+    if (event.key !== ' ' || !spacePressed) return
+    event.preventDefault()
+    event.stopImmediatePropagation()
+    spacePressed = false
+    listener()
+  }
+  const resetSpace = (): void => {
+    spacePressed = false
+  }
+  button.element.addEventListener('keydown', onKeyDown, true)
+  button.element.addEventListener('keyup', onKeyUp, true)
+  button.element.addEventListener('blur', resetSpace)
+  const handle = button.component.on('click', listener)
+  region.listeners.push(() => button.element.removeEventListener('keydown', onKeyDown, true))
+  region.listeners.push(() => button.element.removeEventListener('keyup', onKeyUp, true))
+  region.listeners.push(() => button.element.removeEventListener('blur', resetSpace))
+  region.listeners.push(() => handle.unbind())
+}
+
 const formatCount = (label: string, count: number): string => label + ': ' + String(count)
 
 export const createMmoommBrowserUi = (options: MmoommBrowserUiOptions): MmoommBrowserUiHandle => {
@@ -303,6 +342,7 @@ export const createMmoommBrowserUi = (options: MmoommBrowserUiOptions): MmoommBr
   const explorationElement = createElement(document, 'div', 'mmoomm-browser-ui__exploration-host')
   const logisticsElement = createElement(document, 'div', 'mmoomm-browser-ui__logistics-host')
   const organizationElement = createElement(document, 'div', 'mmoomm-browser-ui__organization-host')
+  const marketElement = createElement(document, 'div', 'mmoomm-browser-ui__market-host')
   const activityElement = createElement(document, 'div', 'mmoomm-browser-ui__activity-host')
   const hudElement = createElement(document, 'section', 'mmoomm-browser-ui__hud')
   const communicationsElement = createElement(document, 'div', 'mmoomm-browser-ui__communications')
@@ -332,6 +372,7 @@ export const createMmoommBrowserUi = (options: MmoommBrowserUiOptions): MmoommBr
     communications: communicationsElement,
     logistics: logisticsElement,
     organization: organizationElement,
+    market: marketElement,
     activity: activityElement
   }
   const availableWindows: Record<WorkspaceWindowKey, boolean> = {
@@ -347,9 +388,11 @@ export const createMmoommBrowserUi = (options: MmoommBrowserUiOptions): MmoommBr
     communications: true,
     logistics: Boolean(options.logisticsClient),
     organization: Boolean(options.organizationClient),
+    market: Boolean(options.marketClient),
     activity: Boolean(options.activityClient)
   }
   let activityHandle: MmoommActivityPanelHandle | null = null
+  let marketHandle: MmoommMarketPanelHandle | null = null
   let workspaceWindowManager: ReturnType<typeof createWorkspaceWindowManager>
   try {
     workspaceWindowManager = createWorkspaceWindowManager({
@@ -362,6 +405,7 @@ export const createMmoommBrowserUi = (options: MmoommBrowserUiOptions): MmoommBr
       availableWindows,
       onWindowActivated: (key) => {
         if (key === 'activity') void activityHandle?.refresh()
+        if (key === 'market') marketHandle?.refresh()
       }
     })
   } catch (error) {
@@ -685,8 +729,82 @@ export const createMmoommBrowserUi = (options: MmoommBrowserUiOptions): MmoommBr
     const content = dialog ? { dialog, panels } : null
     updateRegion(productionRegion, content, () => {
       if (!dialog) return
-      renderChoicePanelContents(productionRegion, panels)
-      for (const section of dialog.sections) productionRegion.element.appendChild(renderDialogSection(productionRegion, section))
+      const stepPanel = panels.find((panel) => panel.id === 'production-plan-steps')
+      const edgePanel = panels.find((panel) => panel.id === 'production-plan-edges')
+      const dependencyPanel = panels.find((panel) => panel.id === 'production-dependency-candidates')
+      const facilityPanel = panels.filter((panel) => panel.id === 'production-facilities')
+      const remainingPanels = panels.filter(
+        (panel) =>
+          !['production-facilities', 'production-plan-steps', 'production-plan-edges', 'production-dependency-candidates'].includes(
+            panel.id
+          )
+      )
+      renderChoicePanelContents(productionRegion, facilityPanel)
+      if (stepPanel && stepPanel.choices.length > 0) {
+        const graph = renderProductionGraphPanel({
+          document,
+          locale,
+          label: stepPanel.label,
+          ...(edgePanel ? { edgeLabel: edgePanel.label } : {}),
+          description: {
+            key: 'playcanvasCanvas.production.graphDescription',
+            defaultValue: 'Arrows point from prerequisites to dependent steps. Select a node, then toggle prerequisites below.',
+            localized: {
+              en: 'Arrows point from prerequisites to dependent steps. Select a node, then toggle prerequisites below.',
+              ru: 'Стрелки ведут от предшественников к зависимым шагам. Выберите узел, затем измените связи ниже.'
+            }
+          },
+          nodes: stepPanel.choices,
+          edges: edgePanel?.choices ?? [],
+          createButton: (parent, label, pressed) => {
+            const button = addButton(productionRegion, parent, label, true, pressed)
+            return {
+              element: button.element,
+              listen: (listener: () => void) => listenProductionKeyboardButton(productionRegion, button, listener)
+            }
+          },
+          onSelectNode: (stepId) => sendInput({ type: 'select', panelId: stepPanel.id, value: stepId })
+        })
+        productionRegion.element.appendChild(graph)
+      }
+      renderChoicePanelContents(productionRegion, remainingPanels)
+      if (dependencyPanel?.choices.length) {
+        const section = createElement(document, 'section', 'mmoomm-browser-ui__panel')
+        section.setAttribute('aria-label', resolvePlayCanvasWidgetText(dependencyPanel.label, locale))
+        const heading = createElement(document, 'h2', 'mmoomm-browser-ui__panel-title')
+        heading.textContent = resolvePlayCanvasWidgetText(dependencyPanel.label, locale)
+        section.appendChild(heading)
+        if (dependencyPanel.selectedSummary) {
+          const summary = createElement(document, 'p', 'mmoomm-browser-ui__panel-summary')
+          summary.textContent = resolvePlayCanvasWidgetText(dependencyPanel.selectedSummary, locale)
+          section.appendChild(summary)
+        }
+        const choices = createElement(document, 'div', 'mmoomm-browser-ui__choices')
+        for (const choice of dependencyPanel.choices) {
+          const label = resolvePlayCanvasWidgetText(choice.label, locale)
+          const button = addButton(productionRegion, choices, label, true, choice.pressed)
+          button.element.classList.add('mmoomm-browser-ui__choice')
+          listenProductionKeyboardButton(productionRegion, button, () =>
+            sendInput({ type: 'select', panelId: dependencyPanel.id, value: choice.value })
+          )
+          if (choice.detail) {
+            const detail = createElement(document, 'span', 'mmoomm-browser-ui__choice-detail')
+            detail.textContent = resolvePlayCanvasWidgetText(choice.detail, locale)
+            button.element.appendChild(detail)
+          }
+        }
+        section.appendChild(choices)
+        productionRegion.element.appendChild(section)
+      }
+      for (const section of dialog.sections) {
+        const renderedSection = renderDialogSection(productionRegion, section)
+        if (section.rows?.some((row) => row.id === 'production-command-error')) {
+          const alert = renderedSection.querySelector<HTMLElement>('[data-tone="error"]')
+          alert?.setAttribute('role', 'alert')
+          alert?.setAttribute('aria-live', 'assertive')
+        }
+        productionRegion.element.appendChild(renderedSection)
+      }
     })
   }
 
@@ -819,6 +937,7 @@ export const createMmoommBrowserUi = (options: MmoommBrowserUiOptions): MmoommBr
     )
     workspaceWindowManager.setWindowAvailable('logistics', Boolean(options.logisticsClient))
     workspaceWindowManager.setWindowAvailable('organization', Boolean(options.organizationClient))
+    workspaceWindowManager.setWindowAvailable('market', Boolean(options.marketClient))
     workspaceWindowManager.setWindowAvailable('activity', Boolean(options.activityClient))
 
     renderActions(snapshot)
@@ -1103,6 +1222,21 @@ export const createMmoommBrowserUi = (options: MmoommBrowserUiOptions): MmoommBr
         })
       } catch {
         organizationElement.textContent = localizeUiText('organizationUnavailable', locale)
+      }
+    }
+    if (options.marketClient) {
+      try {
+        marketHandle = createMmoommMarketPanel({
+          container: marketElement,
+          client: options.marketClient,
+          ...(options.organizationClient ? { organizationClient: options.organizationClient } : {}),
+          locale
+        })
+        registerPanelHandle(marketHandle, () => {
+          marketHandle = null
+        })
+      } catch {
+        marketElement.textContent = localizeUiText('marketUnavailable', locale)
       }
     }
     if (options.activityClient) {

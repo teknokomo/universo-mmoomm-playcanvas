@@ -3,7 +3,7 @@
 ## Требования
 
 - Node.js `>=22.12.0` (проверенный toolchain Editor/CI — `22.22.0`).
-- PNPM `12.4.1`.
+- PNPM `12.23.0`.
 - Доступ к каноническому репозиторию `teknokomo/universo-mmoomm-playcanvas`.
 
 ## Команды

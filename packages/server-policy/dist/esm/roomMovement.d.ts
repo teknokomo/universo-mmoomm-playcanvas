@@ -1,4 +1,4 @@
-import type { MmoommRoomMovementPrimitives } from './roomSimulation.d.ts';
+import type { MmoommRoomMovementPrimitives } from './roomSimulation.js';
 export interface Vector3Like {
     x: number;
     y: number;

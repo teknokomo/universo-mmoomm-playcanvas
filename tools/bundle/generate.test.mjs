@@ -4,8 +4,9 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { cp, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
+import process from 'node:process'
 import test from 'node:test'
-import { fileURLToPath } from 'node:url'
+import { URL, fileURLToPath } from 'node:url'
 
 const repoRoot = fileURLToPath(new URL('../../', import.meta.url))
 const cliPath = path.join(repoRoot, 'tools', 'bundle', 'generator-cli.mjs')
@@ -249,7 +250,7 @@ test('script and runtime module sources are canonical, hashed and not duplicated
   assert.equal(modules.find((module) => module.codename === 'fixed-tick-flight-runtime').scope, 'metahub')
   assert.equal(modules.find((module) => module.codename === 'flight-math').scope, 'general')
   const posting = stepParams(plan, 'createEconomyPostingModule')
-  assert.equal(posting.source.sha256, '2910284be8297d57e2f58ce359df9b93c496430b2f4918102cc8e6868e096266')
+  assert.equal(posting.source.sha256, '1924773c15eb62264285ac36e2a0fecfe2673cdf14e7da5310c91ab17bc71469')
   assert.equal(sha256(posting.source.text), posting.source.sha256)
   assert.match(posting.source.text, /const CURRENCY_CODE = 'CR'/u)
   for (const module of modules) assert.equal(sha256(module.source.text), module.source.sha256)
@@ -442,10 +443,10 @@ test('root package exposes the neutral runtime adapter factory to ESM and CJS co
   assert.equal(cjs.status, 0, cjs.stderr)
 })
 
-test('root package keeps built-in pnpm sbom available and uses store-backed generation', async () => {
+test('root package exposes canonical SBOM generation and valid CycloneDX data', async () => {
   const packageJson = JSON.parse(await readFile(path.join(repoRoot, 'package.json'), 'utf8'))
   assert.equal(Object.hasOwn(packageJson.scripts, 'sbom'), false)
-  assert.equal(packageJson.scripts['generate:sbom'], 'pnpm sbom --sbom-format cyclonedx --out sbom.cdx.json')
+  assert.equal(packageJson.scripts['generate:sbom'], 'node tools/scripts/generateSbom.mjs')
   const sbom = JSON.parse(await readFile(path.join(repoRoot, 'sbom.cdx.json'), 'utf8'))
   assert.ok(sbom.components.length > 0)
   for (const component of sbom.components) {

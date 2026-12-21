@@ -17,7 +17,7 @@ Platformo остаётся backend/application host для идентичнос�
 
 ## Разработка
 
-- Node `>=22.12.0`, PNPM `12.4.1`.
+- Node `>=22.12.0`, PNPM `12.23.0`.
 - `pnpm install --frozen-lockfile`
 - `pnpm test:fast`
 - `pnpm build`

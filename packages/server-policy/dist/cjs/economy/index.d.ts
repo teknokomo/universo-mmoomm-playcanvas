@@ -1,5 +1,6 @@
 export * from './geometry';
 export * from './miningPolicy';
+export * from './orderBookPolicy';
 export * from './tradePolicy';
 export * from './types';
 /** Stable pure-policy surface consumed through the verified Node adapter. */

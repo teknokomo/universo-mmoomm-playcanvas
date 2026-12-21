@@ -1,5 +1,6 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanupBrowserUi, createContainer, createController, createSnapshot, findButton, mount, text } from './browserUiTestFixtures.js'
+import type { MmoommBrowserMarketClient, MmoommMarketCommand } from '../marketPanelContracts.js'
 
 afterEach(cleanupBrowserUi)
 
@@ -17,6 +18,35 @@ describe('MMOOMM browser UI artifact', () => {
             pressed: true
           }
         ]
+      },
+      {
+        id: 'production-plan-steps',
+        label: text('production.plan', 'Production chain', 'Цепочка производства'),
+        choices: [
+          {
+            value: 'step-1',
+            label: text('production.step1', 'Step 1', 'Шаг 1'),
+            detail: text('production.step1detail', 'Recipe 1 · 1 batches', 'Рецепт 1 · партий: 1'),
+            pressed: true
+          },
+          {
+            value: 'step-2',
+            label: text('production.step2', 'Step 2', 'Шаг 2'),
+            detail: text('production.step2detail', 'Recipe 2 · 2 batches', 'Рецепт 2 · партий: 2'),
+            pressed: false
+          }
+        ]
+      },
+      {
+        id: 'production-plan-edges',
+        label: text('production.edges', 'Production dependencies', 'Зависимости производства'),
+        choices: [{ value: 'step-1|step-2', label: text('production.edge', 'Step 1 → Step 2', 'Шаг 1 → шаг 2'), pressed: true }]
+      },
+      {
+        id: 'production-dependency-candidates',
+        label: text('production.candidates', 'Prerequisites for Step 1', 'Предшествующие шаги для шага 1'),
+        selectedSummary: text('production.edgeHint', 'Select a step to edit links.', 'Выберите шаг, чтобы изменить связи.'),
+        choices: [{ value: 'step-2', label: text('production.step2', 'Step 2', 'Шаг 2'), pressed: false }]
       }
     ]
     snapshot.dialogs.push({
@@ -52,7 +82,10 @@ describe('MMOOMM browser UI artifact', () => {
             { id: 'production-initialize', label: text('production.initialize', 'Initialize factory', 'Инициализировать площадку') },
             { id: 'production-add-step', label: text('production.addStep', 'Add step', 'Добавить шаг') },
             { id: 'production-remove-step', label: text('production.removeStep', 'Remove selected step', 'Удалить выбранный шаг') },
-            { id: 'production-reserve', label: text('production.reserve', 'Reserve job', 'Зарезервировать задание') }
+            {
+              id: 'production-reserve',
+              label: text('production.reserve', 'Save plan and reserve job', 'Сохранить план и зарезервировать задание')
+            }
           ]
         }
       ]
@@ -66,7 +99,9 @@ describe('MMOOMM browser UI artifact', () => {
     expect(productionWindow?.hidden).toBe(false)
     expect(productionWindow?.textContent).toContain('Initialize factory')
     expect(productionWindow?.textContent).toContain('Production facility · Sol')
-    expect(productionWindow?.textContent).toContain('Recipe 1 · 1 batches · First in chain')
+    expect(productionWindow?.textContent).toContain('Production dependencies')
+    expect(productionWindow?.textContent).toContain('Step 1 → Step 2')
+    expect(productionWindow?.textContent).toContain('Arrows point from prerequisites to dependent steps.')
     expect(systemsWindow?.hidden).toBe(true)
     expect(container.textContent).not.toContain('private-facility-id')
     findButton(container, 'Initialize factory').click()
@@ -76,7 +111,35 @@ describe('MMOOMM browser UI artifact', () => {
     addStep.dispatchEvent(addStepWithEnter)
     expect(addStepWithEnter.defaultPrevented).toBe(true)
     findButton(container, 'Remove selected step').click()
-    findButton(container, 'Reserve job').click()
+    const graphNodes = Array.from(container.querySelectorAll<HTMLButtonElement>('[data-testid="production-plan-node"]'))
+    expect(graphNodes).toHaveLength(2)
+    const secondNode = graphNodes[1]
+    if (!secondNode) throw new Error('Second production plan node was not rendered.')
+    expect(secondNode.tagName).toBe('BUTTON')
+    expect(secondNode.tabIndex).toBe(0)
+    expect(secondNode.getAttribute('aria-pressed')).toBe('false')
+    const graphFocusTarget = secondNode.getAttribute('data-mmoomm-focus-target')
+    secondNode.focus()
+    const enterNode = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
+    secondNode.dispatchEvent(enterNode)
+    expect(enterNode.defaultPrevented).toBe(true)
+    expect(productionWindow?.ownerDocument.activeElement?.getAttribute('data-mmoomm-focus-target')).toBe(graphFocusTarget)
+    const dependencySection = Array.from(productionWindow?.querySelectorAll('section') ?? []).find((section) =>
+      section.textContent?.includes('Prerequisites for Step 1')
+    )
+    const dependencyButton = dependencySection?.querySelector<HTMLButtonElement>('button')
+    if (!dependencyButton) throw new Error('Keyboard accessible dependency control was not rendered.')
+    expect(dependencyButton.tagName).toBe('BUTTON')
+    expect(dependencyButton.tabIndex).toBe(0)
+    expect(dependencyButton.getAttribute('aria-pressed')).toBe('false')
+    dependencyButton.focus()
+    const spaceDependency = new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true })
+    dependencyButton.dispatchEvent(spaceDependency)
+    expect(spaceDependency.defaultPrevented).toBe(true)
+    const spaceDependencyUp = new KeyboardEvent('keyup', { key: ' ', bubbles: true, cancelable: true })
+    dependencyButton.dispatchEvent(spaceDependencyUp)
+    expect(spaceDependencyUp.defaultPrevented).toBe(true)
+    findButton(container, 'Save plan and reserve job').click()
     const batches = container.querySelector<HTMLInputElement>('input[aria-label="Step 1 batches"]')
     if (!batches) throw new Error('The production chain batch field was not rendered.')
     batches.value = '2'
@@ -85,6 +148,8 @@ describe('MMOOMM browser UI artifact', () => {
     expect(fixture.inputs).toContainEqual({ type: 'activate', actionId: 'production-add-step' })
     expect(fixture.inputs).toContainEqual({ type: 'activate', actionId: 'production-remove-step' })
     expect(fixture.inputs).toContainEqual({ type: 'activate', actionId: 'production-reserve' })
+    expect(fixture.inputs).toContainEqual({ type: 'select', panelId: 'production-plan-steps', value: 'step-2' })
+    expect(fixture.inputs).toContainEqual({ type: 'select', panelId: 'production-dependency-candidates', value: 'step-2' })
     expect(fixture.inputs).toContainEqual({ type: 'change-field', fieldId: 'production-batches:step-1', value: '2' })
 
     const russianSnapshot = createSnapshot()
@@ -191,5 +256,48 @@ describe('MMOOMM browser UI artifact', () => {
     expect(russianWindow?.textContent).toContain('Прогресс: 2 из 5')
     expect(russianWindow?.textContent).toContain('Обновить миссии')
     expect(russian.textContent).not.toContain('hidden-survey-code')
+  })
+
+  it('opens the optional market workspace window and loads its player snapshot', async () => {
+    const operationId = '019b0000-0000-7000-8000-000000000701'
+    const marketClient: MmoommBrowserMarketClient = {
+      execute: vi.fn(async (command: MmoommMarketCommand) => ({
+        contractVersion: 1,
+        operationId: command.operationId,
+        status: 'completed',
+        result: {
+          marketCode: 'SOL',
+          currencyCode: 'ISK',
+          itemCode: 'IRON_ORE',
+          priceUnitsPerCurrencyUnit: 1000,
+          catalog: [{ code: 'IRON_ORE', unitCode: 'Kg', name: { en: 'Iron ore', ru: 'Железная руда' } }],
+          account: { type: 'player', balanceMinorUnits: '2500', itemQuantity: 3 },
+          bids: [],
+          asks: [],
+          ownOrders: []
+        }
+      })),
+      createOperationId: () => operationId,
+      dispose: vi.fn()
+    }
+    const container = createContainer()
+    mount({ container, controller: createController().controller, locale: 'en', marketClient })
+
+    const marketWindow = container.querySelector<HTMLElement>('[data-mmoomm-window="market"]')
+    if (!marketWindow) throw new Error('The market workspace window was not created.')
+    expect(marketWindow.hidden).toBe(true)
+    const marketRailButton = findButton(container, 'Market')
+    expect(marketRailButton.disabled).toBe(false)
+    marketRailButton.click()
+    expect(marketWindow.hidden).toBe(false)
+    await vi.waitFor(() => expect(marketWindow.textContent).toContain('Iron ore'))
+    expect(marketWindow.textContent).toContain('2.5 ISK')
+    expect(marketClient.execute).toHaveBeenCalledWith(
+      expect.objectContaining({
+        commandName: 'mmoomm.market.orderbook.snapshot',
+        payload: { accountType: 'player' }
+      })
+    )
+    expect(marketWindow.textContent).not.toContain(operationId)
   })
 })

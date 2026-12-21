@@ -1,2 +1,2 @@
-export * from './miningChunks.d.ts';
+export * from './miningChunks.js';
 //# sourceMappingURL=index.d.ts.map

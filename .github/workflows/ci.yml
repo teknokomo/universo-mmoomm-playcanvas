@@ -15,7 +15,7 @@ concurrency:
 jobs:
   product:
     name: build-test-lint
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - name: Checkout
@@ -30,7 +30,7 @@ jobs:
           node-version: 22.22.0
 
       - name: Install PNPM
-        run: npm install --global pnpm@12.4.1
+        run: npm install --global pnpm@12.23.0
 
       - name: Cache PNPM store
         uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
@@ -43,6 +43,22 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Verify SBOM
+        run: |
+          pnpm generate:sbom
+          node -e "const sbom=require('./sbom.cdx.json'); const missing=sbom.components.filter((entry)=>!Array.isArray(entry.licenses)||entry.licenses.length===0); if(missing.length) throw new Error('Missing SBOM license metadata: '+missing.map((entry)=>entry.ref||entry.name).join(', ')); console.log('SBOM components:', sbom.components.length)"
+          pnpm test:sbom
+          node tools/scripts/check-sbom.mjs
+
+      - name: Upload generated SBOM when verification fails
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: generated-sbom-${{ github.run_id }}
+          path: sbom.cdx.json
+          if-no-files-found: warn
+          retention-days: 7
+
       - name: Fast product gate
         run: pnpm test:fast
 
@@ -54,10 +70,3 @@ jobs:
 
       - name: Check product documentation
         run: pnpm docs:check && node --test tools/scripts/check-docs.test.mjs
-
-      - name: Verify SBOM
-        run: |
-          pnpm generate:sbom
-          node -e "const sbom=require('./sbom.cdx.json'); const missing=sbom.components.filter((entry)=>!Array.isArray(entry.licenses)||entry.licenses.length===0); if(missing.length) throw new Error('Missing SBOM license metadata: '+missing.map((entry)=>entry.ref||entry.name).join(', ')); console.log('SBOM components:', sbom.components.length)"
-          pnpm test:sbom
-          node tools/scripts/check-sbom.mjs

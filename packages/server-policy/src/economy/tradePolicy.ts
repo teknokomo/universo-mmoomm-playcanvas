@@ -69,6 +69,73 @@ export type TradePolicyInput = Readonly<{
 }>
 
 const NUMERIC_EPSILON = 1e-9
+const MAX_SAFE_DECIMAL_COEFFICIENT = BigInt(Number.MAX_SAFE_INTEGER)
+const MAX_SAFE_AMOUNT_EXPONENT = 128
+const MAX_MARKET_TOTAL_PRICE_SCALE = 3
+
+type SafeDecimalAmount = Readonly<{ coefficient: bigint; scale: number }>
+
+const normalizeDecimalAmount = (coefficient: bigint, scale: number): SafeDecimalAmount => {
+  let normalizedCoefficient = coefficient
+  let normalizedScale = scale
+  while (normalizedScale > 0 && normalizedCoefficient % 10n === 0n) {
+    normalizedCoefficient /= 10n
+    normalizedScale -= 1
+  }
+  return { coefficient: normalizedCoefficient, scale: normalizedScale }
+}
+
+const parseSafeDecimalAmount = (value: number): SafeDecimalAmount | null => {
+  const raw = String(value)
+  const match = raw.match(/^([+-]?)(\d*)(?:\.(\d*))?(?:e([+-]?\d+))?$/iu)
+  const integerDigits = match?.[2] ?? ''
+  const fractionalDigits = match?.[3] ?? ''
+  const exponent = Number(match?.[4] ?? '0')
+  if (!match || (!integerDigits && !fractionalDigits) || !Number.isSafeInteger(exponent) || Math.abs(exponent) > MAX_SAFE_AMOUNT_EXPONENT) {
+    return null
+  }
+
+  let coefficient = BigInt(`${match[1] === '-' ? '-' : ''}${integerDigits || '0'}${fractionalDigits}`)
+  let scale = fractionalDigits.length - exponent
+  if (scale < 0) {
+    coefficient *= 10n ** BigInt(-scale)
+    scale = 0
+  }
+  const decimal = normalizeDecimalAmount(coefficient, scale)
+  if (decimal.coefficient <= 0n || decimal.coefficient > MAX_SAFE_DECIMAL_COEFFICIENT) return null
+  return decimal
+}
+
+const hasSafeAmountCoefficient = (value: number): boolean => parseSafeDecimalAmount(value) !== null
+
+const roundDecimalAmountToScale = (amount: SafeDecimalAmount, targetScale: number): SafeDecimalAmount => {
+  if (amount.scale <= targetScale) {
+    return normalizeDecimalAmount(amount.coefficient * 10n ** BigInt(targetScale - amount.scale), targetScale)
+  }
+
+  const divisor = 10n ** BigInt(amount.scale - targetScale)
+  let coefficient = amount.coefficient / divisor
+  const remainder = amount.coefficient % divisor
+  if (remainder * 2n >= divisor) coefficient += 1n
+  return normalizeDecimalAmount(coefficient, targetScale)
+}
+
+const multiplySafeDecimalAmounts = (left: number, right: number): number | null => {
+  const leftDecimal = parseSafeDecimalAmount(left)
+  const rightDecimal = parseSafeDecimalAmount(right)
+  if (!leftDecimal || !rightDecimal) return null
+
+  const exactProduct = normalizeDecimalAmount(leftDecimal.coefficient * rightDecimal.coefficient, leftDecimal.scale + rightDecimal.scale)
+  const product = roundDecimalAmountToScale(exactProduct, MAX_MARKET_TOTAL_PRICE_SCALE)
+  if (product.coefficient <= 0n || product.coefficient > MAX_SAFE_DECIMAL_COEFFICIENT) {
+    return null
+  }
+
+  const value = Number(`${product.coefficient}e-${product.scale}`)
+  const roundTrip = Number.isFinite(value) ? parseSafeDecimalAmount(value) : null
+  if (!roundTrip || roundTrip.coefficient !== product.coefficient || roundTrip.scale !== product.scale) return null
+  return value
+}
 
 /** Returns the authored MMOOMM market rule for a product nomenclature. */
 export const getMmoommMarketRule = (nomenclatureCode: string): MmoommMarketRule | null =>
@@ -103,7 +170,9 @@ export const buildMmoommMarketEntries = (
     if (!row) continue
 
     const price = prices[rule.priceConstant]
-    if (typeof price !== 'number' || !Number.isFinite(price) || price <= 0) return policyFailure('ECONOMY_MARKET_DISABLED')
+    if (typeof price !== 'number' || !Number.isFinite(price) || price <= 0 || !hasSafeAmountCoefficient(price)) {
+      return policyFailure('ECONOMY_MARKET_DISABLED')
+    }
 
     market.push({
       nomenclatureCode: code,
@@ -159,7 +228,9 @@ export const evaluateMmoommTrade = (input: TradePolicyInput): EconomyPolicyResul
 
   if (!input.atStation) return policyFailure('ECONOMY_NOT_AT_STATION')
   if (input.marketEnabled === false) return policyFailure('ECONOMY_MARKET_DISABLED')
-  if (!Number.isFinite(quantity) || quantity <= 0) return policyFailure('ECONOMY_INVALID_QUANTITY')
+  if (!Number.isFinite(quantity) || quantity <= 0 || !hasSafeAmountCoefficient(quantity)) {
+    return policyFailure('ECONOMY_INVALID_QUANTITY')
+  }
   if (!input.nomenclature || input.nomenclature.code !== request.nomenclatureCode) {
     return policyFailure('ECONOMY_UNKNOWN_NOMENCLATURE')
   }
@@ -167,10 +238,14 @@ export const evaluateMmoommTrade = (input: TradePolicyInput): EconomyPolicyResul
   if (!marketEntry || marketEntry.nomenclatureCode !== request.nomenclatureCode || marketEntry.side !== kind) {
     return policyFailure('ECONOMY_MARKET_DISABLED')
   }
-  if (!Number.isFinite(marketEntry.price) || marketEntry.price <= 0) return policyFailure('ECONOMY_MARKET_DISABLED')
+  if (!Number.isFinite(marketEntry.price) || marketEntry.price <= 0 || !hasSafeAmountCoefficient(marketEntry.price)) {
+    return policyFailure('ECONOMY_MARKET_DISABLED')
+  }
 
-  const totalPrice = quantity * marketEntry.price
-  if (!Number.isFinite(totalPrice)) return policyFailure('ECONOMY_INVALID_QUANTITY')
+  const totalPrice = multiplySafeDecimalAmounts(quantity, marketEntry.price)
+  if (totalPrice === null) {
+    return policyFailure('ECONOMY_INVALID_QUANTITY')
+  }
 
   if (kind === 'sell') {
     const ownedQuantity = Object.hasOwn(input.cargoQuantityByCode, request.nomenclatureCode)

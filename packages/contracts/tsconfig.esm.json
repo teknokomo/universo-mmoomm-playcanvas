@@ -2,6 +2,7 @@
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
     "module": "ESNext",
+    "types": [],
     "outDir": "dist/esm",
     "rootDir": "src",
     "declaration": true,

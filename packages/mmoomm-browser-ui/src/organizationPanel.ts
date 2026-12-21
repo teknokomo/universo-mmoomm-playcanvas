@@ -1,4 +1,4 @@
-import { Button } from '@playcanvas/pcui'
+import { Button, TextInput } from '@playcanvas/pcui'
 import type { MmoommBrowserUiLocale } from './localization.js'
 import { localizeUiText } from './localization.js'
 import {
@@ -12,6 +12,7 @@ import {
   isInboxResult,
   isListResult,
   isOrganizationView,
+  isOrganizationTreasurySnapshot,
   isPositiveQuantity,
   isRevision,
   isUuidV7,
@@ -38,8 +39,10 @@ import {
   type OrganizationMutationCommand,
   type OrganizationPayloads,
   type OrganizationStorageItem,
+  type OrganizationTreasurySnapshot,
   type OrganizationView
 } from './organizationPanelContracts.js'
+import { formatCurrencyUnits, parseCurrencyAmountToUnits } from './marketPanelContracts.js'
 export type {
   MmoommBrowserOrganizationClient,
   MmoommOrganizationAssignableRole,
@@ -59,6 +62,14 @@ export const createMmoommOrganizationPanel = (options: {
 
   const document = container.ownerDocument
   const copy = (key: OrganizationCopyKey): string => localizeUiText(key, locale)
+  const requireTextInput = (component: TextInput): HTMLInputElement => {
+    const input = component.dom.querySelector<HTMLInputElement>('input')
+    if (!input) {
+      component.destroy()
+      throw new TypeError('An organization text input could not be created.')
+    }
+    return input
+  }
   const root = createElement(document, 'section', 'mmoomm-browser-ui__organization mmoomm-browser-ui__panel')
   root.dataset.mmoommOrganization = ''
   root.setAttribute('role', 'region')
@@ -207,7 +218,70 @@ export const createMmoommOrganizationPanel = (options: {
     withdrawMessage
   )
 
-  snapshotContent.append(summarySection, inviteSection, membersSection, invitationsSection, storageSection)
+  const treasurySection = createElement(document, 'section', 'mmoomm-browser-ui__panel')
+  const treasuryHeading = createElement(document, 'h4', 'mmoomm-browser-ui__section-title')
+  treasuryHeading.textContent = copy('organizationTreasury')
+  const treasuryBalance = createElement(document, 'p', 'mmoomm-browser-ui__panel-summary')
+  const treasuryMessage = createElement(document, 'p', 'mmoomm-browser-ui__panel-summary')
+  treasuryMessage.setAttribute('role', 'status')
+  treasuryMessage.setAttribute('aria-live', 'polite')
+  const treasuryAmountComponent = new TextInput({ value: '' })
+  const treasuryAmountInput = requireTextInput(treasuryAmountComponent)
+  treasuryAmountComponent.dom.classList.add('mmoomm-browser-ui__organization-input')
+  treasuryAmountInput.type = 'text'
+  treasuryAmountInput.inputMode = 'decimal'
+  treasuryAmountInput.autocomplete = 'off'
+  treasuryAmountInput.maxLength = 24
+  treasuryAmountInput.setAttribute('aria-label', copy('organizationTreasuryAmount'))
+  const treasuryAmountLabel = createElement(document, 'label')
+  treasuryAmountLabel.append(document.createTextNode(copy('organizationTreasuryAmount') + ' '), treasuryAmountComponent.dom)
+  const treasuryAmountHelp = createElement(document, 'p', 'mmoomm-browser-ui__panel-summary')
+  treasuryAmountHelp.textContent = copy('organizationCurrencyPrecision')
+  treasurySection.append(treasuryHeading, treasuryBalance, treasuryAmountLabel, treasuryAmountHelp, treasuryMessage)
+
+  const marketInventorySection = createElement(document, 'section', 'mmoomm-browser-ui__panel')
+  const marketInventoryHeading = createElement(document, 'h4', 'mmoomm-browser-ui__section-title')
+  marketInventoryHeading.textContent = copy('organizationMarketInventory')
+  const marketInventoryHelp = createElement(document, 'p', 'mmoomm-browser-ui__panel-summary')
+  marketInventoryHelp.textContent = copy('organizationMarketInventoryHelp')
+  const marketInventoryItemLabel = createElement(document, 'label')
+  marketInventoryItemLabel.append(document.createTextNode(copy('organizationMarketInventoryItem') + ' '))
+  const marketInventoryItemSelect = createElement(document, 'select')
+  marketInventoryItemSelect.setAttribute('aria-label', copy('organizationMarketInventoryItem'))
+  marketInventoryItemLabel.append(marketInventoryItemSelect)
+  const marketInventoryQuantityComponent = new TextInput({ value: '1' })
+  const marketInventoryQuantityInput = requireTextInput(marketInventoryQuantityComponent)
+  marketInventoryQuantityComponent.dom.classList.add('mmoomm-browser-ui__organization-input')
+  marketInventoryQuantityInput.type = 'text'
+  marketInventoryQuantityInput.inputMode = 'numeric'
+  marketInventoryQuantityInput.autocomplete = 'off'
+  marketInventoryQuantityInput.maxLength = 10
+  marketInventoryQuantityInput.setAttribute('aria-label', copy('organizationMarketInventoryQuantity'))
+  const marketInventoryQuantityLabel = createElement(document, 'label')
+  marketInventoryQuantityLabel.append(
+    document.createTextNode(copy('organizationMarketInventoryQuantity') + ' '),
+    marketInventoryQuantityComponent.dom
+  )
+  const marketInventoryMessage = createElement(document, 'p', 'mmoomm-browser-ui__panel-summary')
+  marketInventoryMessage.setAttribute('role', 'status')
+  marketInventoryMessage.setAttribute('aria-live', 'polite')
+  marketInventorySection.append(
+    marketInventoryHeading,
+    marketInventoryHelp,
+    marketInventoryItemLabel,
+    marketInventoryQuantityLabel,
+    marketInventoryMessage
+  )
+
+  snapshotContent.append(
+    summarySection,
+    inviteSection,
+    membersSection,
+    invitationsSection,
+    storageSection,
+    treasurySection,
+    marketInventorySection
+  )
   content.append(pickerSection, createSection, inboxSection, snapshotContent)
   root.append(heading, toolbar, status, content)
   container.appendChild(root)
@@ -218,12 +292,15 @@ export const createMmoommOrganizationPanel = (options: {
   let organizations: readonly OrganizationEntry[] = []
   let invitations: readonly InvitationInboxEntry[] = []
   let view: OrganizationView | null = null
+  let treasury: OrganizationTreasurySnapshot | null = null
+  let treasuryUnavailable = false
   let selectedOrganizationId = ''
   let candidates: readonly InviteCandidate[] = []
   let ambiguousCandidateCount = 0
   let selectedCandidateId = ''
   let uncertainCommand: OrganizationMutationCommand | null = null
   let uncertainOrganizationId = ''
+  let uncertainTreasuryCurrencyCode: string | null = null
   let memberControls: MemberControls[] = []
   const staticButtons: ButtonControl[] = []
   const inboxButtons: ButtonControl[] = []
@@ -353,6 +430,34 @@ export const createMmoommOrganizationPanel = (options: {
     staticButtons,
     staticCleanups
   )
+  const treasuryDepositButton = createButton(
+    treasurySection,
+    copy('organizationTreasuryDeposit'),
+    'treasury-deposit',
+    () => mutateTreasury('deposit'),
+    staticButtons,
+    staticCleanups
+  )
+  const treasuryWithdrawButton = createButton(
+    treasurySection,
+    copy('organizationTreasuryWithdraw'),
+    'treasury-withdraw',
+    () => mutateTreasury('withdraw'),
+    staticButtons,
+    staticCleanups
+  )
+  const marketInventoryDepositButton = createButton(
+    marketInventorySection,
+    copy('organizationMarketInventoryDeposit'),
+    'market-inventory-deposit',
+    () => depositMarketInventory(),
+    staticButtons,
+    staticCleanups
+  )
+  staticCleanups.push(
+    () => treasuryAmountComponent.destroy(),
+    () => marketInventoryQuantityComponent.destroy()
+  )
 
   const isLocked = (): boolean => busy || requiresRefresh || uncertainCommand !== null
 
@@ -372,6 +477,16 @@ export const createMmoommOrganizationPanel = (options: {
 
   const selectedStorageItem = (): OrganizationStorageItem | null =>
     view?.storage.items.find((item) => item.resourceCode === withdrawSelect.value) ?? null
+
+  const selectedMarketInventoryItem = (): OrganizationStorageItem | null =>
+    view?.storage.items.find((item) => item.resourceCode === marketInventoryItemSelect.value) ?? null
+
+  const positiveWholeTextInput = (input: HTMLInputElement, max: number): number | null => {
+    const value = input.value.trim()
+    if (!/^[1-9][0-9]{0,6}$/u.test(value)) return null
+    const quantity = Number(value)
+    return isPositiveQuantity(quantity, max) ? quantity : null
+  }
 
   const positiveInput = (input: HTMLInputElement, max: number): number | null => {
     const value = Number(input.value)
@@ -476,9 +591,15 @@ export const createMmoommOrganizationPanel = (options: {
     }
   }
 
-  const renderSnapshot = (next: OrganizationView | null): void => {
+  const renderSnapshot = (
+    next: OrganizationView | null,
+    nextTreasury: OrganizationTreasurySnapshot | null = null,
+    nextTreasuryUnavailable = false
+  ): void => {
     cleanupButtons(memberButtons, memberCleanups)
     view = next
+    treasury = nextTreasury
+    treasuryUnavailable = nextTreasuryUnavailable
     memberControls = []
     candidates = []
     ambiguousCandidateCount = 0
@@ -492,10 +613,16 @@ export const createMmoommOrganizationPanel = (options: {
       membersList.replaceChildren()
       invitationsList.replaceChildren()
       storageList.replaceChildren()
+      marketInventoryItemSelect.replaceChildren()
+      treasuryBalance.textContent = ''
+      treasuryMessage.textContent = ''
+      marketInventoryMessage.textContent = ''
       inviteSection.hidden = true
       membersSection.hidden = true
       invitationsSection.hidden = true
       storageSection.hidden = true
+      treasurySection.hidden = true
+      marketInventorySection.hidden = true
       renderCandidates()
       updateControlState()
       return
@@ -521,6 +648,8 @@ export const createMmoommOrganizationPanel = (options: {
     membersSection.hidden = false
     invitationsSection.hidden = !canInvite
     storageSection.hidden = false
+    treasurySection.hidden = false
+    marketInventorySection.hidden = next.role !== 'owner' && next.role !== 'manager'
 
     inviteRoleSelect.replaceChildren()
     const inviteRoles: readonly MmoommOrganizationAssignableRole[] = next.role === 'owner' ? ['member', 'manager'] : ['member']
@@ -619,6 +748,22 @@ export const createMmoommOrganizationPanel = (options: {
       option.textContent = item.name[locale] + ' · ' + String(item.quantity) + ' ' + item.unitCode
       withdrawSelect.appendChild(option)
     }
+    marketInventoryItemSelect.replaceChildren()
+    for (const item of next.storage.items) {
+      const option = createElement(document, 'option')
+      option.value = item.resourceCode
+      option.textContent = item.name[locale] + ' · ' + String(item.quantity) + ' ' + item.unitCode
+      marketInventoryItemSelect.appendChild(option)
+    }
+    if (treasury && treasury.organizationId === next.organizationId) {
+      treasuryBalance.textContent =
+        copy('organizationTreasuryBalance') + ': ' + formatCurrencyUnits(treasury.balanceMinorUnits, locale) + ' ' + treasury.currencyCode
+      treasuryMessage.textContent = ''
+    } else {
+      treasuryBalance.textContent = ''
+      treasuryMessage.textContent = treasuryUnavailable ? copy('organizationTreasuryUnavailable') : ''
+    }
+    marketInventoryMessage.textContent = next.storage.items.length === 0 ? copy('organizationMarketInventoryEmpty') : ''
     storageList.replaceChildren()
     if (next.storage.items.length === 0) {
       const empty = createElement(document, 'p', 'mmoomm-browser-ui__panel-summary')
@@ -695,6 +840,35 @@ export const createMmoommOrganizationPanel = (options: {
     withdrawQuantityInput.disabled = locked || !view || view.storage.items.length === 0
     withdrawButton.disabled =
       locked || !view || (view.role !== 'owner' && view.role !== 'manager') || selectedItem === null || withdrawQuantity === null
+    treasuryAmountComponent.enabled = !locked && view !== null
+    treasuryAmountInput.disabled = locked || !view
+    const treasuryAmount = parseCurrencyAmountToUnits(treasuryAmountInput.value)
+    const canManageTreasury = view?.role === 'owner' || view?.role === 'manager'
+    const treasuryBalanceUnits = treasury ? BigInt(treasury.balanceMinorUnits) : 0n
+    treasuryDepositButton.disabled = locked || !view || !treasury?.canDeposit || treasuryAmount === null
+    treasuryWithdrawButton.disabled =
+      locked ||
+      !view ||
+      !canManageTreasury ||
+      !treasury?.canWithdraw ||
+      treasuryAmount === null ||
+      BigInt(treasuryAmount ?? 0) > treasuryBalanceUnits
+    if (treasuryUnavailable) treasuryMessage.textContent = copy('organizationTreasuryUnavailable')
+    else if (treasury && treasuryAmountInput.value.trim() && treasuryAmount === null)
+      treasuryMessage.textContent = copy('organizationCurrencyAmountValidation')
+    else treasuryMessage.textContent = ''
+    const marketInventoryItem = selectedMarketInventoryItem()
+    const marketInventoryMax = marketInventoryItem?.quantity ?? 0
+    const marketInventoryQuantity = positiveWholeTextInput(marketInventoryQuantityInput, marketInventoryMax)
+    marketInventoryQuantityInput.max = String(marketInventoryMax)
+    marketInventoryQuantityComponent.enabled = !locked && canManageTreasury && marketInventoryItem !== null
+    marketInventoryQuantityInput.disabled = locked || !canManageTreasury || marketInventoryItem === null
+    marketInventoryItemSelect.disabled = locked || !canManageTreasury || !view || view.storage.items.length === 0
+    marketInventoryDepositButton.disabled = locked || !canManageTreasury || marketInventoryItem === null || marketInventoryQuantity === null
+    if (canManageTreasury && view && view.storage.items.length > 0 && marketInventoryQuantity === null)
+      marketInventoryMessage.textContent = copy('organizationMarketInventoryQuantityValidation')
+    else if (view?.storage.items.length === 0) marketInventoryMessage.textContent = copy('organizationMarketInventoryEmpty')
+    else marketInventoryMessage.textContent = ''
     createValidation.textContent = createValid ? '' : copy('organizationCreateValidation')
     depositMessage.textContent = !view
       ? ''
@@ -736,7 +910,22 @@ export const createMmoommOrganizationPanel = (options: {
     }
     const next = snapshotResult.organization
     if (next.organizationId !== selectedOrganizationId) throw new TypeError('Mismatched organization snapshot.')
-    renderSnapshot(next)
+    let nextTreasury: OrganizationTreasurySnapshot | null = null
+    let nextTreasuryUnavailable = false
+    try {
+      const treasuryResult = await makeReadCommand('mmoomm.organization.treasury.snapshot', {
+        organizationId: selectedOrganizationId
+      })
+      if (isOrganizationTreasurySnapshot(treasuryResult) && treasuryResult.organizationId === selectedOrganizationId) {
+        nextTreasury = treasuryResult
+      } else {
+        nextTreasuryUnavailable = true
+      }
+    } catch {
+      nextTreasuryUnavailable = true
+    }
+    if (disposed) return
+    renderSnapshot(next, nextTreasury, nextTreasuryUnavailable)
   }
 
   async function refreshWorkspace(preferredOrganizationId = selectedOrganizationId): Promise<void> {
@@ -790,14 +979,40 @@ export const createMmoommOrganizationPanel = (options: {
         result = null
       }
       if (disposed) return
-      const acknowledged =
+      const treasuryMutation =
+        command.commandName === 'mmoomm.organization.treasury.deposit' || command.commandName === 'mmoomm.organization.treasury.withdraw'
+      const expectedTreasuryCurrencyCode =
+        command === uncertainCommand ? uncertainTreasuryCurrencyCode : treasuryMutation ? treasury?.currencyCode ?? null : null
+      const organizationMatches =
         result !== null &&
         isUuidV7(result.organizationId) &&
-        isRevision(result.revision) &&
-        (command.commandName === 'mmoomm.organization.create' || result.organizationId === command.payload.organizationId)
+        (command.commandName === 'mmoomm.organization.create' ||
+          ('organizationId' in command.payload && result.organizationId === command.payload.organizationId))
+      const expectedTreasuryMovement = command.commandName === 'mmoomm.organization.treasury.deposit' ? 'deposit' : 'withdrawal'
+      const isMinorUnitString = (value: unknown): value is string => typeof value === 'string' && /^(0|[1-9][0-9]{0,18})$/u.test(value)
+      const treasuryAcknowledged =
+        result !== null &&
+        treasuryMutation &&
+        result.operationId === command.operationId &&
+        result.currencyCode === expectedTreasuryCurrencyCode &&
+        result.movement === expectedTreasuryMovement &&
+        result.amountMinorUnits === String(command.payload.amountMinorUnits) &&
+        isMinorUnitString(result.balanceMinorUnits) &&
+        isMinorUnitString(result.playerWalletBalanceMinorUnits)
+      const marketInventoryAcknowledged =
+        result !== null &&
+        command.commandName === 'mmoomm.organization.market-inventory.deposit' &&
+        result.resourceCode === command.payload.resourceCode &&
+        result.quantity === command.payload.quantity &&
+        isRevision(result.organizationRevision)
+      const requiresSpecificAcknowledgement = treasuryMutation || command.commandName === 'mmoomm.organization.market-inventory.deposit'
+      const genericRevisionAcknowledged = !requiresSpecificAcknowledgement && result !== null && isRevision(result.revision)
+      const acknowledged =
+        result !== null && organizationMatches && (treasuryAcknowledged || marketInventoryAcknowledged || genericRevisionAcknowledged)
       if (!acknowledged) {
         uncertainCommand = command
         uncertainOrganizationId = preferredOrganizationId
+        uncertainTreasuryCurrencyCode = treasuryMutation ? expectedTreasuryCurrencyCode : null
         setStatus('organizationOperationUnconfirmed', 'error')
         return
       }
@@ -805,6 +1020,7 @@ export const createMmoommOrganizationPanel = (options: {
         command.commandName === 'mmoomm.organization.create' ? (result?.organizationId as string) : preferredOrganizationId
       uncertainCommand = null
       uncertainOrganizationId = ''
+      uncertainTreasuryCurrencyCode = null
       requiresRefresh = true
       setStatus('organizationLoading')
       await refreshAfterMutation(refreshedOrganizationId)
@@ -958,6 +1174,48 @@ export const createMmoommOrganizationPanel = (options: {
     await submitMutation(command)
   }
 
+  async function mutateTreasury(kind: 'deposit' | 'withdraw'): Promise<void> {
+    if (!view || isLocked() || !treasury) return
+    const amountMinorUnits = parseCurrencyAmountToUnits(treasuryAmountInput.value)
+    if (amountMinorUnits === null) {
+      setStatus('organizationCurrencyAmountValidation', 'error')
+      updateControlState()
+      return
+    }
+    if (kind === 'withdraw') {
+      if ((view.role !== 'owner' && view.role !== 'manager') || !treasury.canWithdraw) return
+      if (BigInt(amountMinorUnits) > BigInt(treasury.balanceMinorUnits)) {
+        setStatus('organizationTreasuryInsufficientFunds', 'error')
+        return
+      }
+    } else if (!treasury.canDeposit) {
+      return
+    }
+    const command = makeCommand(kind === 'deposit' ? 'mmoomm.organization.treasury.deposit' : 'mmoomm.organization.treasury.withdraw', {
+      organizationId: view.organizationId,
+      amountMinorUnits
+    })
+    await submitMutation(command)
+  }
+
+  async function depositMarketInventory(): Promise<void> {
+    if (!view || isLocked() || (view.role !== 'owner' && view.role !== 'manager')) return
+    const item = selectedMarketInventoryItem()
+    const quantity = positiveWholeTextInput(marketInventoryQuantityInput, item?.quantity ?? 0)
+    if (!item || quantity === null) {
+      setStatus('organizationMarketInventoryQuantityValidation', 'error')
+      updateControlState()
+      return
+    }
+    const command = makeCommand('mmoomm.organization.market-inventory.deposit', {
+      organizationId: view.organizationId,
+      expectedRevision: view.revision,
+      resourceCode: item.resourceCode,
+      quantity
+    })
+    await submitMutation(command)
+  }
+
   const onOrganizationChange = (): void => {
     const nextId = organizationSelect.value
     if (!nextId || nextId === selectedOrganizationId) return
@@ -969,11 +1227,22 @@ export const createMmoommOrganizationPanel = (options: {
     updateControlState()
   }
   const onStorageSelection = (): void => updateControlState()
+  const onMarketInventorySelection = (): void => updateControlState()
   const onInput = (): void => updateControlState()
   organizationSelect.addEventListener('change', onOrganizationChange)
   candidateSelect.addEventListener('change', onCandidateChange)
   withdrawSelect.addEventListener('change', onStorageSelection)
-  for (const input of [nameInput, descriptionInput, searchInput, depositCodeInput, depositQuantityInput, withdrawQuantityInput]) {
+  marketInventoryItemSelect.addEventListener('change', onMarketInventorySelection)
+  for (const input of [
+    nameInput,
+    descriptionInput,
+    searchInput,
+    depositCodeInput,
+    depositQuantityInput,
+    withdrawQuantityInput,
+    treasuryAmountInput,
+    marketInventoryQuantityInput
+  ]) {
     input.addEventListener('input', onInput)
     input.addEventListener('change', onInput)
     staticCleanups.push(
@@ -986,6 +1255,7 @@ export const createMmoommOrganizationPanel = (options: {
     () => organizationSelect.removeEventListener('change', onOrganizationChange),
     () => candidateSelect.removeEventListener('change', onCandidateChange),
     () => withdrawSelect.removeEventListener('change', onStorageSelection),
+    () => marketInventoryItemSelect.removeEventListener('change', onMarketInventorySelection),
     () => inviteRoleSelect.removeEventListener('change', onInput)
   )
 
@@ -1005,6 +1275,7 @@ export const createMmoommOrganizationPanel = (options: {
       cleanupButtons(staticButtons, [])
       view = null
       uncertainCommand = null
+      uncertainTreasuryCurrencyCode = null
       root.remove()
     }
   }

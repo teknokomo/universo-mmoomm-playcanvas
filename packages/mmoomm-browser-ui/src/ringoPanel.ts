@@ -129,6 +129,7 @@ const PAGE_SIZE = 50
 const PARTICIPANT_PAGE_SIZE = 100
 const POLL_INTERVAL_MS = 15000
 const MAX_BIGINT_DECIMAL = '9223372036854775807'
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu
 const UUID_V7_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu
 
 const isValidPositiveSequence = (value: string): boolean =>
@@ -239,7 +240,7 @@ const validParticipantPage = (value: unknown): value is MmoommRingoPage<MmoommRi
     (item) =>
       isRecord(item) &&
       typeof item.userId === 'string' &&
-      UUID_V7_PATTERN.test(item.userId) &&
+      UUID_PATTERN.test(item.userId) &&
       typeof item.displayName === 'string' &&
       item.displayName.trim().length > 0 &&
       item.displayName.length <= 512 &&
@@ -254,7 +255,7 @@ const validEligibleParticipants = (value: unknown): value is readonly MmoommRing
     (item) =>
       isRecord(item) &&
       typeof item.userId === 'string' &&
-      UUID_V7_PATTERN.test(item.userId) &&
+      UUID_PATTERN.test(item.userId) &&
       typeof item.displayName === 'string' &&
       item.displayName.trim().length > 0 &&
       item.displayName.length <= 512

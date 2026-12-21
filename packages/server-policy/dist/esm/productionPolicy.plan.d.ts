@@ -1,4 +1,4 @@
-import { type MmoommProductionFailureCode, type MmoommProductionPlan, type MmoommProductionQuantity, type MmoommProductionState } from './productionPolicy.types.d.ts';
+import { type MmoommProductionFailureCode, type MmoommProductionPlan, type MmoommProductionQuantity, type MmoommProductionState } from './productionPolicy.types.js';
 export type PlanAnalysis = Readonly<{
     ok: true;
     plan: MmoommProductionPlan;

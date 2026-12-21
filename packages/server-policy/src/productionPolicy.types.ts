@@ -1,3 +1,5 @@
+export { MMOOMM_PRODUCTION_ASSUMPTIONS_VERSION } from '@teknokomo/mmoomm-contracts'
+
 export const MAX_PRODUCTION_RECIPES = 256
 export const MAX_PRODUCTION_STEPS = 128
 export const MAX_PRODUCTION_LINES_PER_RECIPE = 64
@@ -49,6 +51,7 @@ export type MmoommProductionJob = MmoommProductionScope &
   Readonly<{
     jobId: string
     status: MmoommProductionJobStatus
+    assumptionsVersion: number
     plan: MmoommProductionPlan
     recipes: readonly MmoommProductionRecipeSnapshot[]
     requiredInputs: readonly MmoommProductionQuantity[]
