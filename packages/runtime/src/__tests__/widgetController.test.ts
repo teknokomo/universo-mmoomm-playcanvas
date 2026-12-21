@@ -1346,6 +1346,10 @@ describe('MMOOMM product widget controller', () => {
             ru: 'Задание не выбрано.'
           }
         })
+        expect(productionDialog()?.sections[0]?.rows?.find((row) => row.id === 'production-status')?.value).toMatchObject({
+          key: 'playcanvasCanvas.production.stateUnsupported'
+        })
+        expect(productionActions().find((action) => action.id === 'production-reserve')?.disabled).toBe(true)
         expect(productionActions().map((action) => action.id)).not.toContain('production-start')
         expect(productionActions().map((action) => action.id)).not.toContain('production-cancel')
         expect(productionActions().map((action) => action.id)).not.toContain('production-recover')

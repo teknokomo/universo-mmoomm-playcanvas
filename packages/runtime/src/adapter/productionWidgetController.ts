@@ -268,7 +268,7 @@ const readProductionState = (value: unknown): ProductionState | null => {
     if (reservedAtMs === null || reservationExpiresAtMs === null) continue
     if (candidate.ownerUserId !== ownerUserId || candidate.facilityId !== facilityId || candidate.worldId !== worldId) continue
     const plan = readStoredProductionPlan(candidate.plan)
-    if (candidate.assumptionsVersion !== MMOOMM_PRODUCTION_ASSUMPTIONS_VERSION) continue
+    if (candidate.assumptionsVersion !== MMOOMM_PRODUCTION_ASSUMPTIONS_VERSION) return null
     jobs.push({
       jobId: candidate.jobId,
       status: candidate.status as ProductionJobStatus,

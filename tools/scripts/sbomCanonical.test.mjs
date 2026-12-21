@@ -10,7 +10,7 @@ const createSbom = () => ({
   version: 1,
   metadata: {
     timestamp: '2026-01-01T00:00:00.000Z',
-    tools: { components: [{ type: 'application', name: 'pnpm', version: '12.4.1' }] },
+    tools: { components: [{ type: 'application', name: 'pnpm', version: '12.23.0' }] },
     component: {
       type: 'application',
       name: 'mmoomm-playcanvas',
@@ -100,7 +100,7 @@ test('canonical digest detects versions, licenses, integrity, root, tools and de
     ['external reference integrity', (sbom) => (sbom.components[0].externalReferences[0].hashes[0].content = 'e'.repeat(128))],
     ['root component', (sbom) => (sbom.metadata.component.version = '0.2.0')],
     ['root license', (sbom) => (sbom.metadata.component.licenses[0].license.name = 'MIT')],
-    ['SBOM tool version', (sbom) => (sbom.metadata.tools.components[0].version = '12.4.2')],
+    ['SBOM tool version', (sbom) => (sbom.metadata.tools.components[0].version = '12.23.1')],
     ['dependency edge', (sbom) => sbom.dependencies[0].dependsOn.pop()],
     ['dependency node', (sbom) => sbom.dependencies.pop()],
     ['component removal', (sbom) => sbom.components.pop()],

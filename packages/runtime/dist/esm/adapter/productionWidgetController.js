@@ -185,7 +185,7 @@ const readProductionState = (value) => {
             continue;
         const plan = readStoredProductionPlan(candidate.plan);
         if (candidate.assumptionsVersion !== MMOOMM_PRODUCTION_ASSUMPTIONS_VERSION)
-            continue;
+            return null;
         jobs.push({
             jobId: candidate.jobId,
             status: candidate.status,

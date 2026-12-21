@@ -443,10 +443,10 @@ test('root package exposes the neutral runtime adapter factory to ESM and CJS co
   assert.equal(cjs.status, 0, cjs.stderr)
 })
 
-test('root package keeps built-in pnpm sbom available and uses store-backed generation', async () => {
+test('root package exposes canonical SBOM generation and valid CycloneDX data', async () => {
   const packageJson = JSON.parse(await readFile(path.join(repoRoot, 'package.json'), 'utf8'))
   assert.equal(Object.hasOwn(packageJson.scripts, 'sbom'), false)
-  assert.equal(packageJson.scripts['generate:sbom'], 'pnpm sbom --sbom-format cyclonedx --out sbom.cdx.json')
+  assert.equal(packageJson.scripts['generate:sbom'], 'node tools/scripts/generateSbom.mjs')
   const sbom = JSON.parse(await readFile(path.join(repoRoot, 'sbom.cdx.json'), 'utf8'))
   assert.ok(sbom.components.length > 0)
   for (const component of sbom.components) {
